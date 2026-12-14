@@ -5,7 +5,7 @@
   "process": "Samsung 4nm (4LPP+)",
   "architecture": "ARMv9.2-A",
   "cpu": {
-   "specs": "1x Cortex-A720 @ 3.2 GHz + 4x Cortex-A720 @ 2.8 GHz + 4x Cortex-A520 @ 1.95 GHz",
+   "specs": "1x Cortex-A720 @ 3.0 GHz + 4x Cortex-A720 @ 2.8 GHz + 4x Cortex-A520 @ 1.95 GHz",
    "l2Cache": "unknown",
    "l3Cache": "unknown"
   },
@@ -19,6 +19,7 @@
   "name": "Exynos 1610",
   "codename": "telos",
   "partNumber": "S5E8365",
+  "wildlifeExtreme": "384",
   "cpu": {
    "specs": "2x Cortex-A78 @ 2.6 GHz + 6x Cortex-A55 @ 2.0 GHz",
    "l2Cache": "unknown",
