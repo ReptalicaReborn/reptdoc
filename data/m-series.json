@@ -98,6 +98,12 @@
   "releaseDate": "2026.03",
   "process": "TSMC N3P (3nm)",
   "dieSize": "166.9mm² CPU + 320.95mm² GPU",
+  "geekbench6": {
+   "single": "4268",
+   "multi": "29216"
+  },
+  "wildlifeExtreme": "35786",
+  "steelNomadLite": "15319",
   "cpu": {
    "specs": "6x 4.61 GHz pCore + 12x 4.38 GHz mCore",
    "l2Cache": "6x 1MB (P-core private) + 16 MB (P-Core shared) + 16 MB (M-Core)"
@@ -139,6 +145,12 @@
   "releaseDate": "2026.03",
   "process": "TSMC N3P (3nm)",
   "dieSize": "166.9mm² CPU + 160.5mm² GPU",
+  "geekbench6": {
+   "single": "4302",
+   "multi": "25892"
+  },
+  "wildlifeExtreme": "19874",
+  "steelNomadLite": "8600",
   "cpu": {
    "specs": "5x 4.61 GHz pCore + 10x 4.38 GHz mCore",
    "l2Cache": "5x 1MB (P-core private) + 16 MB (P-Core shared) + 16 MB (M-Core)"
@@ -179,6 +191,16 @@
   "name": "M5 (10-core CPU, 8-core GPU)",
   "binnedOf": "M5",
   "codename": "Hidra",
+  "geekbench6": {
+   "single": "4326",
+   "multi": "18043"
+  },
+  "geekbench7": {
+   "single": "3692",
+   "multi": "17776"
+  },
+  "wildlifeExtreme": "9617",
+  "steelNomadLite": "4405",
   "partNumber": "T8142",
   "releaseDate": "2026.03",
   "process": "TSMC N3P (3nm)",
@@ -196,6 +218,16 @@
   "name": "M5 (9-core CPU, 10-core GPU)",
   "binnedOf": "M5",
   "codename": "Hidra",
+  "geekbench6": {
+   "single": "4133",
+   "multi": "15437"
+  },
+  "geekbench7": {
+   "single": "3532",
+   "multi": "15150"
+  },
+  "wildlifeExtreme": "12059",
+  "steelNomadLite": "5335",
   "partNumber": "T8142",
   "releaseDate": "2025.10",
   "process": "TSMC N3P (3nm)",
@@ -234,6 +266,11 @@
  {
   "name": "M4 Max (14-core CPU, 32-core GPU)",
   "binnedOf": "M4 Max",
+  "geekbench6": {
+   "single": "4004",
+   "multi": "23384"
+  },
+  "wildlifeExtreme": "30044",
   "codename": "Brava D",
   "partNumber": "T6041",
   "releaseDate": "2024.10",
@@ -278,6 +315,11 @@
  {
   "name": "M4 Pro (12-core CPU, 16-core GPU)",
   "binnedOf": "M4 Pro",
+  "geekbench6": {
+   "single": "3870",
+   "multi": "20487"
+  },
+  "wildlifeExtreme": "16143",
   "codename": "Brava S",
   "partNumber": "T6040",
   "releaseDate": "2024.10",
@@ -322,6 +364,15 @@
  {
   "name": "M4 (10-core CPU, 8-core GPU)",
   "binnedOf": "M4",
+  "geekbench6": {
+   "single": "3781",
+   "multi": "14858"
+  },
+  "geekbench7": {
+   "single": "3261",
+   "multi": "14610"
+  },
+  "wildlifeExtreme": "7612",
   "codename": "Donan",
   "partNumber": "T8132",
   "releaseDate": "2025.03",
@@ -340,6 +391,11 @@
  {
   "name": "M4 (9-core CPU, 10-core GPU)",
   "binnedOf": "M4",
+  "geekbench6": {
+   "single": "3662",
+   "multi": "13350"
+  },
+  "wildlifeExtreme": "9133",
   "codename": "Donan",
   "partNumber": "T8132",
   "releaseDate": "2024.05",
@@ -358,6 +414,11 @@
  {
   "name": "M4 (8-core CPU, 9-core GPU)",
   "binnedOf": "M4",
+  "geekbench6": {
+   "single": "3735",
+   "multi": "13494"
+  },
+  "wildlifeExtreme": "7192",
   "codename": "Donan",
   "partNumber": "T8132",
   "releaseDate": "2026.03",
@@ -376,6 +437,11 @@
  {
   "name": "M4 (8-core CPU, 8-core GPU)",
   "binnedOf": "M4",
+  "geekbench6": {
+   "single": "3660",
+   "multi": "14025"
+  },
+  "wildlifeExtreme": "7612",
   "codename": "Donan",
   "partNumber": "T8132",
   "releaseDate": "2024.10",
@@ -451,6 +517,10 @@
  {
   "name": "M3 Max (14-core CPU, 30-core GPU)",
   "binnedOf": "M3 Max",
+  "geekbench6": {
+   "single": "2847",
+   "multi": "17576"
+  },
   "codename": "Palma",
   "partNumber": "T6031",
   "releaseDate": "2023.11",
@@ -495,6 +565,11 @@
  {
   "name": "M3 Pro (11-core CPU, 14-core GPU)",
   "binnedOf": "M3 Pro",
+  "geekbench6": {
+   "single": "3113",
+   "multi": "14412"
+  },
+  "wildlifeExtreme": "12094",
   "codename": "Lobos",
   "partNumber": "T6030",
   "releaseDate": "2023.11",
@@ -535,6 +610,11 @@
  {
   "name": "M3 (8-core CPU, 9-core GPU)",
   "binnedOf": "M3",
+  "geekbench6": {
+   "single": "3050",
+   "multi": "11700"
+  },
+  "wildlifeExtreme": "5378",
   "codename": "Ibiza",
   "partNumber": "APL1201 / T8122",
   "releaseDate": "2025.03",
@@ -553,6 +633,11 @@
  {
   "name": "M3 (8-core CPU, 8-core GPU)",
   "binnedOf": "M3",
+  "geekbench6": {
+   "single": "3050",
+   "multi": "11700"
+  },
+  "wildlifeExtreme": "6968",
   "codename": "Ibiza",
   "partNumber": "APL1201 / T8122",
   "releaseDate": "2023.11",
@@ -593,6 +678,10 @@
  {
   "name": "M2 Ultra (24-core CPU, 60-core GPU)",
   "binnedOf": "M2 Ultra",
+  "geekbench6": {
+   "single": "2800",
+   "multi": "21500"
+  },
   "codename": "Rhodes 2C",
   "partNumber": "APL1W12 / T6022",
   "releaseDate": "2023.06",
@@ -637,6 +726,15 @@
  {
   "name": "M2 Max (12-core CPU, 30-core GPU)",
   "binnedOf": "M2 Max",
+  "geekbench6": {
+   "single": "2750",
+   "multi": "14600"
+  },
+  "geekbench7": {
+   "single": "2496",
+   "multi": "17615"
+  },
+  "wildlifeExtreme": "20692",
   "codename": "Rhodes",
   "partNumber": "T6021",
   "releaseDate": "2023.01",
@@ -681,6 +779,11 @@
  {
   "name": "M2 Pro (10-core CPU, 16-core GPU)",
   "binnedOf": "M2 Pro",
+  "geekbench6": {
+   "single": "2668",
+   "multi": "12943"
+  },
+  "wildlifeExtreme": "11224",
   "codename": "Rhodes 1C",
   "partNumber": "T6020",
   "releaseDate": "2023.01",
@@ -725,6 +828,14 @@
  {
   "name": "M2 (8-core CPU, 9-core GPU)",
   "binnedOf": "M2",
+  "geekbench6": {
+   "single": "2600",
+   "multi": "10000"
+  },
+  "geekbench7": {
+   "single": "2374",
+   "multi": "9943"
+  },
   "codename": "Staten",
   "partNumber": "APL1109 / T8112",
   "releaseDate": "2024.05",
@@ -743,6 +854,15 @@
  {
   "name": "M2 (8-core CPU, 8-core GPU)",
   "binnedOf": "M2",
+  "geekbench6": {
+   "single": "2600",
+   "multi": "10000"
+  },
+  "geekbench7": {
+   "single": "2374",
+   "multi": "9943"
+  },
+  "wildlifeExtreme": "5689",
   "codename": "Staten",
   "partNumber": "APL1109 / T8112",
   "releaseDate": "2022.06",
@@ -787,6 +907,14 @@
  {
   "name": "M1 Ultra (20-core CPU, 48-core GPU)",
   "binnedOf": "M1 Ultra",
+  "geekbench6": {
+   "single": "2400",
+   "multi": "17500"
+  },
+  "geekbench7": {
+   "single": "2263",
+   "multi": "24355"
+  },
   "codename": "Jade 4C",
   "partNumber": "T6002",
   "releaseDate": "2022.03",
@@ -831,6 +959,15 @@
  {
   "name": "M1 Max (10-core CPU, 24-core GPU)",
   "binnedOf": "M1 Max",
+  "geekbench6": {
+   "single": "2390",
+   "multi": "12500"
+  },
+  "geekbench7": {
+   "single": "2238",
+   "multi": "14121"
+  },
+  "wildlifeExtreme": "15730",
   "codename": "Jade 2C",
   "partNumber": "T6001",
   "releaseDate": "2021.10",
@@ -875,6 +1012,15 @@
  {
   "name": "M1 Pro (10-core CPU, 14-core GPU)",
   "binnedOf": "M1 Pro",
+  "geekbench6": {
+   "single": "2380",
+   "multi": "12300"
+  },
+  "geekbench7": {
+   "single": "2255",
+   "multi": "14750"
+  },
+  "wildlifeExtreme": "9267",
   "codename": "Jade C",
   "partNumber": "T6000",
   "releaseDate": "2021.10",
@@ -893,6 +1039,11 @@
  {
   "name": "M1 Pro (8-core CPU, 14-core GPU)",
   "binnedOf": "M1 Pro",
+  "geekbench6": {
+   "single": "2373",
+   "multi": "10858"
+  },
+  "wildlifeExtreme": "9267",
   "codename": "Jade C",
   "partNumber": "T6000",
   "releaseDate": "2021.10",
@@ -937,6 +1088,15 @@
  {
   "name": "M1 (8-core CPU, 7-core GPU)",
   "binnedOf": "M1",
+  "geekbench6": {
+   "single": "2350",
+   "multi": "8600"
+  },
+  "geekbench7": {
+   "single": "2189",
+   "multi": "8860"
+  },
+  "wildlifeExtreme": "4515",
   "codename": "Tonga",
   "partNumber": "APL1102 / T8103",
   "releaseDate": "2020.11",
