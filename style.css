@@ -3151,8 +3151,9 @@ body.light-mode .cpu-cluster:hover {
 /* Theme mode tiles */
 .mode-picker {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 12px;
+    container-type: inline-size;
 }
 
 .mode-option {
@@ -3192,6 +3193,17 @@ body.light-mode .cpu-cluster:hover {
 
 .mode-preview-dark { background: #12100E; }
 .mode-preview-light { background: #F6F4EF; }
+
+/* System: the dark preview with the light one over its lower-right half */
+.mode-preview-system { position: relative; }
+.mode-preview-system > .mode-preview {
+    position: absolute;
+    inset: 0;
+    height: auto;
+    border: 0;
+    border-radius: 0;
+}
+.mode-preview-system > .mode-preview-light { clip-path: polygon(100% 0, 100% 100%, 0 100%); }
 
 .mode-preview-sidebar {
     width: 26%;
@@ -3239,6 +3251,13 @@ body.light-mode .cpu-cluster:hover {
     font-size: 18px;
 }
 
+.mode-option-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .mode-option-check {
     margin-left: auto;
     color: var(--md-sys-color-primary);
@@ -3250,6 +3269,32 @@ body.light-mode .cpu-cluster:hover {
 .mode-option.active .mode-option-check {
     opacity: 1;
     transform: scale(1);
+}
+
+/* Narrow picker (phones): stack each tile's icon over its name and drop the
+   check, since the outline already marks the selected tile */
+@container (max-width: 420px) {
+    .mode-option {
+        gap: 8px;
+        padding: 6px 6px 8px;
+    }
+    .mode-preview {
+        height: 56px;
+    }
+    .mode-option-label {
+        flex-direction: column;
+        gap: 2px;
+        padding: 0;
+        text-align: center;
+    }
+    .mode-option-name {
+        max-width: 100%;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    .mode-option-check {
+        display: none;
+    }
 }
 
 /* Accent swatches */

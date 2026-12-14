@@ -90,6 +90,7 @@
     "theme_title": "Theme",
     "light_mode": "Light",
     "dark_mode": "Dark",
+    "system_mode": "System",
     "lang_theme_btn": "Language & Theme",
     "compare_share": "Share",
     "filter_all": "All",

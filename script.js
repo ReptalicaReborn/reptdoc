@@ -1323,6 +1323,7 @@ function showSettingsModal() {
     const savedAccent = localStorage.getItem('reptdoc_accent') || '#E6C275';
     const isAccentEnabled = localStorage.getItem('reptdoc_accent_enabled') === 'true';
     const isLightMode = document.body.classList.contains('light-mode');
+    const themePref = getThemePreference();
     const pridePresets = getPrideAccentPresets();
     const isPrideAccent = (value) => pridePresets.some(p => p[0] === value);
 
@@ -1347,8 +1348,7 @@ function showSettingsModal() {
     const languages = SETTINGS_LANGUAGES.slice();
     if (currentLang === 'de@informal') languages.push(['de@informal', 'Bayerisch', 'Bavarian']);
 
-    const modeOption = (mode, active) => `
-        <button type="button" class="mode-option${active ? ' active' : ''}" data-mode="${mode}" role="radio" aria-checked="${active}">
+    const modePreview = (mode) => `
             <span class="mode-preview mode-preview-${mode}" aria-hidden="true">
                 <span class="mode-preview-sidebar"></span>
                 <span class="mode-preview-main">
@@ -1357,10 +1357,15 @@ function showSettingsModal() {
                     <span class="mode-preview-line short"></span>
                     <span class="mode-preview-pill"></span>
                 </span>
-            </span>
+            </span>`;
+    const modeIcons = { system: 'brightness_auto', dark: 'dark_mode', light: 'light_mode' };
+    // The system tile shows the dark preview with the light one over its lower-right half
+    const modeOption = (mode, active) => `
+        <button type="button" class="mode-option${active ? ' active' : ''}" data-mode="${mode}" role="radio" aria-checked="${active}">
+            ${mode === 'system' ? `<span class="mode-preview mode-preview-system" aria-hidden="true">${modePreview('dark')}${modePreview('light')}</span>` : modePreview(mode)}
             <span class="mode-option-label">
-                <span class="material-icons-round">${mode === 'light' ? 'light_mode' : 'dark_mode'}</span>
-                ${escapeHtml(mode === 'light' ? t('light_mode') : t('dark_mode'))}
+                <span class="material-icons-round">${modeIcons[mode]}</span>
+                <span class="mode-option-name">${escapeHtml(t(`${mode}_mode`))}</span>
                 <span class="material-icons-round mode-option-check">check_circle</span>
             </span>
         </button>`;
@@ -1390,8 +1395,9 @@ function showSettingsModal() {
                 <section class="settings-section">
                     <h3 class="settings-section-title"><span class="material-icons-round" aria-hidden="true">contrast</span>${escapeHtml(t('theme_title'))}</h3>
                     <div class="mode-picker" role="radiogroup" aria-label="${escapeHtml(t('theme_title'))}">
-                        ${modeOption('dark', !isLightMode)}
-                        ${modeOption('light', isLightMode)}
+                        ${modeOption('system', themePref === 'system')}
+                        ${modeOption('dark', themePref === 'dark')}
+                        ${modeOption('light', themePref === 'light')}
                     </div>
                 </section>
 
@@ -1444,17 +1450,16 @@ function showSettingsModal() {
 
     // Theme mode tiles
     const syncModeTiles = () => {
-        const light = document.body.classList.contains('light-mode');
+        const pref = getThemePreference();
         modal.querySelectorAll('.mode-option').forEach(btn => {
-            const active = (btn.dataset.mode === 'light') === light;
+            const active = btn.dataset.mode === pref;
             btn.classList.toggle('active', active);
             btn.setAttribute('aria-checked', active);
         });
     };
     modal.querySelectorAll('.mode-option').forEach(btn => {
         btn.addEventListener('click', () => {
-            const wantLight = btn.dataset.mode === 'light';
-            if (wantLight !== document.body.classList.contains('light-mode')) window.toggleTheme(btn);
+            window.setThemePreference(btn.dataset.mode);
             syncModeTiles();
         });
     });

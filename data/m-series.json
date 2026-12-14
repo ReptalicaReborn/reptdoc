@@ -16,10 +16,27 @@
   "architecture": "64-bit ARMv9.x-A"
  },
  {
+  "name": "M6 (10-core CPU, 10-core GPU)",
+  "binnedOf": "M6",
+  "codename": "Komodo",
+  "partNumber": "T8142",
+  "releaseDate": "2026.08",
+  "process": "TSMC N2 (2nm)",
+  "dieSize": "Unknown",
+  "cpu": {
+   "specs": "2x 4.8 GHz pCore + 3x 4.5 GHz mCore + 5x 3.5GHz eCore",
+   "l2Cache": "Unknown"
+  },
+  "gpu": "Apple 10-core",
+  "npu": "32-core Neural Engine (Gen 10)",
+  "memory": "128-bit LPDDR5X-10667",
+  "architecture": "64-bit ARMv9.x-A"
+ },
+ {
   "name": "M5 Ultra",
   "codename": "Sotra C",
   "partNumber": "T6051",
-  "releaseDate": "2026.03",
+  "releaseDate": "2026.08",
   "process": "TSMC N3P (3nm)",
   "dieSize": "2x 166.9mm² CPU + 320.95mm² GPU",
   "cpu": {
@@ -28,7 +45,25 @@
   },
   "slc": "96 MB",
   "gpu": "Apple 80-core (G17C Family)",
-  "npu": "30-core Neural Engine (Gen 10)",
+  "npu": "32-core Neural Engine (Gen 10)",
+  "memory": "1024-bit LPDDR5X-9600",
+  "architecture": "64-bit ARMv9.x-A"
+ },
+ {
+  "name": "M5 Ultra (30-core CPU, 64-core GPU)",
+  "binnedOf": "M5 Ultra",
+  "codename": "Sotra C",
+  "partNumber": "T6051",
+  "releaseDate": "2026.08",
+  "process": "TSMC N3P (3nm)",
+  "dieSize": "2x 166.9mm² CPU + 320.95mm² GPU",
+  "cpu": {
+   "specs": "10x 4.61 GHz pCore + 20x 4.38 GHz mCore",
+   "l2Cache": "10x 1MB (P-core private) + 2x 16 MB (P-Core shared) + 2x 16 MB (M-Core)"
+  },
+  "slc": "96 MB",
+  "gpu": "Apple 64-core (G17C Family)",
+  "npu": "32-core Neural Engine (Gen 10)",
   "memory": "1024-bit LPDDR5X-9600",
   "architecture": "64-bit ARMv9.x-A"
  },
@@ -56,6 +91,30 @@
   "architecture": "64-bit ARMv9.x-A"
  },
  {
+  "name": "M5 Max (18-core CPU, 32-core GPU)",
+  "binnedOf": "M5 Max",
+  "codename": "Sotra C",
+  "partNumber": "T6051",
+  "releaseDate": "2026.03",
+  "process": "TSMC N3P (3nm)",
+  "dieSize": "166.9mm² CPU + 320.95mm² GPU",
+  "geekbench6": {
+   "single": "4268",
+   "multi": "29216"
+  },
+  "wildlifeExtreme": "35786",
+  "steelNomadLite": "15319",
+  "cpu": {
+   "specs": "6x 4.61 GHz pCore + 12x 4.38 GHz mCore",
+   "l2Cache": "6x 1MB (P-core private) + 16 MB (P-Core shared) + 16 MB (M-Core)"
+  },
+  "slc": "48 MB",
+  "gpu": "Apple 32-core (G17C Family)",
+  "npu": "16-core Neural Engine (Gen 10)",
+  "memory": "384-bit LPDDR5X-9600",
+  "architecture": "64-bit ARMv9.x-A"
+ },
+ {
   "name": "M5 Pro",
   "codename": "Sotra S",
   "partNumber": "T6050",
@@ -74,6 +133,30 @@
   },
   "slc": "24 MB",
   "gpu": "Apple 20-core (G17S Family)",
+  "npu": "16-core Neural Engine (Gen 10)",
+  "memory": "256-bit LPDDR5X-9600",
+  "architecture": "64-bit ARMv9.x-A"
+ },
+ {
+  "name": "M5 Pro (15-core CPU, 16-core GPU)",
+  "binnedOf": "M5 Pro",
+  "codename": "Sotra S",
+  "partNumber": "T6050",
+  "releaseDate": "2026.03",
+  "process": "TSMC N3P (3nm)",
+  "dieSize": "166.9mm² CPU + 160.5mm² GPU",
+  "geekbench6": {
+   "single": "4302",
+   "multi": "25892"
+  },
+  "wildlifeExtreme": "19874",
+  "steelNomadLite": "8600",
+  "cpu": {
+   "specs": "5x 4.61 GHz pCore + 10x 4.38 GHz mCore",
+   "l2Cache": "5x 1MB (P-core private) + 16 MB (P-Core shared) + 16 MB (M-Core)"
+  },
+  "slc": "24 MB",
+  "gpu": "Apple 16-core (G17S Family)",
   "npu": "16-core Neural Engine (Gen 10)",
   "memory": "256-bit LPDDR5X-9600",
   "architecture": "64-bit ARMv9.x-A"
@@ -105,6 +188,60 @@
   "architecture": "64-bit ARMv9.x-A"
  },
  {
+  "name": "M5 (10-core CPU, 8-core GPU)",
+  "binnedOf": "M5",
+  "codename": "Hidra",
+  "geekbench6": {
+   "single": "4326",
+   "multi": "18043"
+  },
+  "geekbench7": {
+   "single": "3692",
+   "multi": "17776"
+  },
+  "wildlifeExtreme": "9617",
+  "steelNomadLite": "4405",
+  "partNumber": "T8142",
+  "releaseDate": "2026.03",
+  "process": "TSMC N3P (3nm)",
+  "dieSize": "157.5 mm²",
+  "cpu": {
+   "specs": "4x 4.40 GHz pCore + 6x 2.80 GHz eCore",
+   "l2Cache": "4x 1MB (P-core private) + 16 MB (P-Core shared) + 4 MB (E-Core)"
+  },
+  "gpu": "Apple 8-core (G17G Family) - Neural Accelerator, Ray Tracing Gen 3",
+  "npu": "16-core Neural Engine (Gen 10)",
+  "memory": "LPDDR5X-8533",
+  "architecture": "64-bit ARMv9.x-A"
+ },
+ {
+  "name": "M5 (9-core CPU, 10-core GPU)",
+  "binnedOf": "M5",
+  "codename": "Hidra",
+  "geekbench6": {
+   "single": "4133",
+   "multi": "15437"
+  },
+  "geekbench7": {
+   "single": "3532",
+   "multi": "15150"
+  },
+  "wildlifeExtreme": "12059",
+  "steelNomadLite": "5335",
+  "partNumber": "T8142",
+  "releaseDate": "2025.10",
+  "process": "TSMC N3P (3nm)",
+  "dieSize": "157.5 mm²",
+  "cpu": {
+   "specs": "3x 4.40 GHz pCore + 6x 2.80 GHz eCore",
+   "l2Cache": "3x 1MB (P-core private) + 16 MB (P-Core shared) + 4 MB (E-Core)"
+  },
+  "gpu": "Apple 10-core (G17G Family) - Neural Accelerator, Ray Tracing Gen 3",
+  "npu": "16-core Neural Engine (Gen 10)",
+  "memory": "LPDDR5X-8533",
+  "architecture": "64-bit ARMv9.x-A"
+ },
+ {
   "name": "M4 Max",
   "geekbench6": {
    "single": "4060",
@@ -127,6 +264,29 @@
   "architecture": "64-bit ARMv9.2-A"
  },
  {
+  "name": "M4 Max (14-core CPU, 32-core GPU)",
+  "binnedOf": "M4 Max",
+  "geekbench6": {
+   "single": "4004",
+   "multi": "23384"
+  },
+  "wildlifeExtreme": "30044",
+  "codename": "Brava D",
+  "partNumber": "T6041",
+  "releaseDate": "2024.10",
+  "process": "TSMC N3E (3nm)",
+  "dieSize": "454.27 mm²",
+  "cpu": {
+   "specs": "10x 4.51 GHz Everest V3 + 4x 2.89 GHz Sawtooth V3",
+   "l2Cache": "32 MB (P-Core) + 4 MB (E-Core)"
+  },
+  "slc": "48 MB",
+  "gpu": "Apple 32-core (G16S Family) - Hardware Ray Tracing",
+  "npu": "16-core Neural Engine (Gen 9)",
+  "memory": "384-bit LPDDR5X-8533",
+  "architecture": "64-bit ARMv9.2-A"
+ },
+ {
   "name": "M4 Pro",
   "geekbench6": {
    "single": "3925",
@@ -136,7 +296,7 @@
    "single": "3360",
    "multi": "21894"
   },
-  "wildlifeExtreme": "16140",
+  "wildlifeExtreme": "19315",
   "codename": "Brava S",
   "partNumber": "T6040",
   "releaseDate": "2024.10",
@@ -148,6 +308,29 @@
   },
   "slc": "24 MB",
   "gpu": "Apple 20-core (G16S Family) - Hardware Ray Tracing",
+  "npu": "16-core Neural Engine (Gen 9)",
+  "memory": "LPDDR5X-8533",
+  "architecture": "64-bit ARMv9.2-A"
+ },
+ {
+  "name": "M4 Pro (12-core CPU, 16-core GPU)",
+  "binnedOf": "M4 Pro",
+  "geekbench6": {
+   "single": "3870",
+   "multi": "20487"
+  },
+  "wildlifeExtreme": "16143",
+  "codename": "Brava S",
+  "partNumber": "T6040",
+  "releaseDate": "2024.10",
+  "process": "TSMC N3E (3nm)",
+  "dieSize": "≈320-330 mm²",
+  "cpu": {
+   "specs": "8x 4.51 GHz Everest V3 + 4x 2.89 GHz Sawtooth V3",
+   "l2Cache": "Unspecified"
+  },
+  "slc": "24 MB",
+  "gpu": "Apple 16-core (G16S Family) - Hardware Ray Tracing",
   "npu": "16-core Neural Engine (Gen 9)",
   "memory": "LPDDR5X-8533",
   "architecture": "64-bit ARMv9.2-A"
@@ -179,6 +362,102 @@
   "architecture": "64-bit ARMv9.2-A"
  },
  {
+  "name": "M4 (10-core CPU, 8-core GPU)",
+  "binnedOf": "M4",
+  "geekbench6": {
+   "single": "3781",
+   "multi": "14858"
+  },
+  "geekbench7": {
+   "single": "3261",
+   "multi": "14610"
+  },
+  "wildlifeExtreme": "7612",
+  "codename": "Donan",
+  "partNumber": "T8132",
+  "releaseDate": "2025.03",
+  "process": "TSMC N3E (3nm)",
+  "dieSize": "169.35 mm²",
+  "cpu": {
+   "specs": "4x 4.51 GHz Everest V3 + 6x 2.89 GHz Sawtooth V3",
+   "l2Cache": "16 MB (P-Core) + 4 MB (E-Core)"
+  },
+  "slc": "8 MB",
+  "gpu": "Apple 8-core (G16G Family) - Hardware Ray Tracing",
+  "npu": "16-core Neural Engine (38 TOPS)",
+  "memory": "LPDDR5X-7500",
+  "architecture": "64-bit ARMv9.2-A"
+ },
+ {
+  "name": "M4 (9-core CPU, 10-core GPU)",
+  "binnedOf": "M4",
+  "geekbench6": {
+   "single": "3662",
+   "multi": "13350"
+  },
+  "wildlifeExtreme": "9133",
+  "codename": "Donan",
+  "partNumber": "T8132",
+  "releaseDate": "2024.05",
+  "process": "TSMC N3E (3nm)",
+  "dieSize": "169.35 mm²",
+  "cpu": {
+   "specs": "3x 4.51 GHz Everest V3 + 6x 2.89 GHz Sawtooth V3",
+   "l2Cache": "16 MB (P-Core) + 4 MB (E-Core)"
+  },
+  "slc": "8 MB",
+  "gpu": "Apple 10-core (G16G Family) - Hardware Ray Tracing",
+  "npu": "16-core Neural Engine (38 TOPS)",
+  "memory": "LPDDR5X-7500",
+  "architecture": "64-bit ARMv9.2-A"
+ },
+ {
+  "name": "M4 (8-core CPU, 9-core GPU)",
+  "binnedOf": "M4",
+  "geekbench6": {
+   "single": "3735",
+   "multi": "13494"
+  },
+  "wildlifeExtreme": "7192",
+  "codename": "Donan",
+  "partNumber": "T8132",
+  "releaseDate": "2026.03",
+  "process": "TSMC N3E (3nm)",
+  "dieSize": "169.35 mm²",
+  "cpu": {
+   "specs": "3x 4.51 GHz Everest V3 + 5x 2.89 GHz Sawtooth V3",
+   "l2Cache": "16 MB (P-Core) + 4 MB (E-Core)"
+  },
+  "slc": "8 MB",
+  "gpu": "Apple 9-core (G16G Family) - Hardware Ray Tracing",
+  "npu": "16-core Neural Engine (38 TOPS)",
+  "memory": "LPDDR5X-7500",
+  "architecture": "64-bit ARMv9.2-A"
+ },
+ {
+  "name": "M4 (8-core CPU, 8-core GPU)",
+  "binnedOf": "M4",
+  "geekbench6": {
+   "single": "3660",
+   "multi": "14025"
+  },
+  "wildlifeExtreme": "7612",
+  "codename": "Donan",
+  "partNumber": "T8132",
+  "releaseDate": "2024.10",
+  "process": "TSMC N3E (3nm)",
+  "dieSize": "169.35 mm²",
+  "cpu": {
+   "specs": "4x 4.51 GHz Everest V3 + 4x 2.89 GHz Sawtooth V3",
+   "l2Cache": "16 MB (P-Core) + 4 MB (E-Core)"
+  },
+  "slc": "8 MB",
+  "gpu": "Apple 8-core (G16G Family) - Hardware Ray Tracing",
+  "npu": "16-core Neural Engine (38 TOPS)",
+  "memory": "LPDDR5X-7500",
+  "architecture": "64-bit ARMv9.2-A"
+ },
+ {
   "name": "M3 Ultra",
   "codename": "Palma D",
   "partNumber": "T6032",
@@ -196,12 +475,30 @@
   "architecture": "64-bit ARMv8.6-A"
  },
  {
+  "name": "M3 Ultra (28-core CPU, 60-core GPU)",
+  "binnedOf": "M3 Ultra",
+  "codename": "Palma D",
+  "partNumber": "T6032",
+  "releaseDate": "2025.03",
+  "process": "TSMC N3B (3nm)",
+  "dieSize": "894.18 mm²",
+  "cpu": {
+   "specs": "28-core (20x 4.05 GHz Everest + 8x 2.75 GHz Sawtooth)",
+   "l2Cache": "Unspecified"
+  },
+  "slc": "96 MB",
+  "gpu": "Apple 60-core (Apple9 Family, G15D)",
+  "npu": "32-core Neural Engine",
+  "memory": "LPDDR5-6400",
+  "architecture": "64-bit ARMv8.6-A"
+ },
+ {
   "name": "M3 Max",
   "geekbench6": {
    "single": "3128",
    "multi": "20925"
   },
-  "wildlifeExtreme": "16300",
+  "wildlifeExtreme": "31336",
   "codename": "Palma",
   "partNumber": "T6031",
   "releaseDate": "2023.11",
@@ -215,6 +512,28 @@
   "gpu": "Apple 40-core (Apple9 Family, G15D)",
   "npu": "16-core Neural Engine",
   "memory": "LPDDR5-6400",
+  "architecture": "64-bit ARMv8.6-A"
+ },
+ {
+  "name": "M3 Max (14-core CPU, 30-core GPU)",
+  "binnedOf": "M3 Max",
+  "geekbench6": {
+   "single": "2847",
+   "multi": "17576"
+  },
+  "codename": "Palma",
+  "partNumber": "T6031",
+  "releaseDate": "2023.11",
+  "process": "TSMC N3B (3nm)",
+  "dieSize": "447.09 mm²",
+  "cpu": {
+   "specs": "10x 4.05 GHz Everest + 4x 2.75 GHz Sawtooth",
+   "l2Cache": "24 MB (P-Core) + 4 MB (E-Core)"
+  },
+  "slc": "48 MB",
+  "gpu": "Apple 30-core (Apple9 Family, G15D)",
+  "npu": "16-core Neural Engine",
+  "memory": "384-bit LPDDR5-6400",
   "architecture": "64-bit ARMv8.6-A"
  },
  {
@@ -244,6 +563,29 @@
   "architecture": "64-bit ARMv8.6-A"
  },
  {
+  "name": "M3 Pro (11-core CPU, 14-core GPU)",
+  "binnedOf": "M3 Pro",
+  "geekbench6": {
+   "single": "3113",
+   "multi": "14412"
+  },
+  "wildlifeExtreme": "12094",
+  "codename": "Lobos",
+  "partNumber": "T6030",
+  "releaseDate": "2023.11",
+  "process": "TSMC N3B (3nm)",
+  "dieSize": "219.22 mm²",
+  "cpu": {
+   "specs": "5x 4.05 GHz Everest + 6x 2.75 GHz Sawtooth",
+   "l2Cache": "16 MB (P-Core) + 4 MB (E-Core)"
+  },
+  "slc": "12 MB",
+  "gpu": "Apple 14-core (Apple9 Family, G15D)",
+  "npu": "16-core Neural Engine",
+  "memory": "LPDDR5-6400",
+  "architecture": "64-bit ARMv8.6-A"
+ },
+ {
   "name": "M3",
   "geekbench6": {
    "single": "3050",
@@ -266,12 +608,58 @@
   "architecture": "64-bit ARMv8.6-A"
  },
  {
+  "name": "M3 (8-core CPU, 9-core GPU)",
+  "binnedOf": "M3",
+  "geekbench6": {
+   "single": "3050",
+   "multi": "11700"
+  },
+  "wildlifeExtreme": "5378",
+  "codename": "Ibiza",
+  "partNumber": "APL1201 / T8122",
+  "releaseDate": "2025.03",
+  "process": "TSMC N3B (3nm)",
+  "dieSize": "152.53 mm²",
+  "cpu": {
+   "specs": "4x 4.05 GHz Everest + 4x 2.75 GHz Sawtooth",
+   "l2Cache": "16 MB (P-Core) + 4 MB (E-Core)"
+  },
+  "slc": "8 MB",
+  "gpu": "Apple 9-core (Apple9 Family, G15G)",
+  "npu": "16-core Neural Engine (18 TOPS)",
+  "memory": "LPDDR5-6400",
+  "architecture": "64-bit ARMv8.6-A"
+ },
+ {
+  "name": "M3 (8-core CPU, 8-core GPU)",
+  "binnedOf": "M3",
+  "geekbench6": {
+   "single": "3050",
+   "multi": "11700"
+  },
+  "wildlifeExtreme": "6968",
+  "codename": "Ibiza",
+  "partNumber": "APL1201 / T8122",
+  "releaseDate": "2023.11",
+  "process": "TSMC N3B (3nm)",
+  "dieSize": "152.53 mm²",
+  "cpu": {
+   "specs": "4x 4.05 GHz Everest + 4x 2.75 GHz Sawtooth",
+   "l2Cache": "16 MB (P-Core) + 4 MB (E-Core)"
+  },
+  "slc": "8 MB",
+  "gpu": "Apple 8-core (Apple9 Family, G15G)",
+  "npu": "16-core Neural Engine (18 TOPS)",
+  "memory": "LPDDR5-6400",
+  "architecture": "64-bit ARMv8.6-A"
+ },
+ {
   "name": "M2 Ultra",
   "geekbench6": {
    "single": "2800",
    "multi": "21500"
   },
-  "wildlifeExtreme": "18500",
+  "wildlifeExtreme": "38323",
   "codename": "Rhodes 2C",
   "partNumber": "APL1W12 / T6022",
   "releaseDate": "2023.06",
@@ -288,6 +676,28 @@
   "architecture": "64-bit ARMv8.6-A"
  },
  {
+  "name": "M2 Ultra (24-core CPU, 60-core GPU)",
+  "binnedOf": "M2 Ultra",
+  "geekbench6": {
+   "single": "2800",
+   "multi": "21500"
+  },
+  "codename": "Rhodes 2C",
+  "partNumber": "APL1W12 / T6022",
+  "releaseDate": "2023.06",
+  "process": "TSMC N5P (5nm)",
+  "dieSize": "910 mm²",
+  "cpu": {
+   "specs": "16x 3.50 GHz Avalanche + 8x 2.42 GHz Blizzard",
+   "l2Cache": "64 MB (P-Core) + 8 MB (E-Core)"
+  },
+  "slc": "96 MB",
+  "gpu": "Apple 60-core (Apple8 Family, G14D)",
+  "npu": "32-core Neural Engine (31.6 TOPS)",
+  "memory": "LPDDR5-6400",
+  "architecture": "64-bit ARMv8.6-A"
+ },
+ {
   "name": "M2 Max",
   "geekbench6": {
    "single": "2750",
@@ -297,7 +707,7 @@
    "single": "2496",
    "multi": "17615"
   },
-  "wildlifeExtreme": "13600",
+  "wildlifeExtreme": "25103",
   "codename": "Rhodes",
   "partNumber": "T6021",
   "releaseDate": "2023.01",
@@ -314,6 +724,33 @@
   "architecture": "64-bit ARMv8.6-A"
  },
  {
+  "name": "M2 Max (12-core CPU, 30-core GPU)",
+  "binnedOf": "M2 Max",
+  "geekbench6": {
+   "single": "2750",
+   "multi": "14600"
+  },
+  "geekbench7": {
+   "single": "2496",
+   "multi": "17615"
+  },
+  "wildlifeExtreme": "20692",
+  "codename": "Rhodes",
+  "partNumber": "T6021",
+  "releaseDate": "2023.01",
+  "process": "TSMC N5P (5nm)",
+  "dieSize": "485.62 mm²",
+  "cpu": {
+   "specs": "8x 3.50 GHz Avalanche + 4x 2.42 GHz Blizzard",
+   "l2Cache": "32 MB (P-Core) + 4 MB (E-Core)"
+  },
+  "slc": "48 MB",
+  "gpu": "Apple 30-core (Apple8 Family, G14G)",
+  "npu": "16-core Neural Engine",
+  "memory": "LPDDR5-6400",
+  "architecture": "64-bit ARMv8.6-A"
+ },
+ {
   "name": "M2 Pro",
   "geekbench6": {
    "single": "2650",
@@ -323,7 +760,7 @@
    "single": "2374",
    "multi": "14100"
   },
-  "wildlifeExtreme": "10200",
+  "wildlifeExtreme": "12983",
   "codename": "Rhodes 1C",
   "partNumber": "T6020",
   "releaseDate": "2023.01",
@@ -335,6 +772,29 @@
   },
   "slc": "24 MB",
   "gpu": "Apple 19-core (Apple8 Family, G14G)",
+  "npu": "16-core Neural Engine",
+  "memory": "LPDDR5-6400",
+  "architecture": "64-bit ARMv8.6-A"
+ },
+ {
+  "name": "M2 Pro (10-core CPU, 16-core GPU)",
+  "binnedOf": "M2 Pro",
+  "geekbench6": {
+   "single": "2668",
+   "multi": "12943"
+  },
+  "wildlifeExtreme": "11224",
+  "codename": "Rhodes 1C",
+  "partNumber": "T6020",
+  "releaseDate": "2023.01",
+  "process": "TSMC N5P (5nm)",
+  "dieSize": "294.73 mm²",
+  "cpu": {
+   "specs": "6x 3.50 GHz Avalanche + 4x 2.42 GHz Blizzard",
+   "l2Cache": "32 MB (P-Core) + 4 MB (E-Core)"
+  },
+  "slc": "24 MB",
+  "gpu": "Apple 16-core (Apple8 Family, G14G)",
   "npu": "16-core Neural Engine",
   "memory": "LPDDR5-6400",
   "architecture": "64-bit ARMv8.6-A"
@@ -366,6 +826,59 @@
   "architecture": "64-bit ARMv8.6-A"
  },
  {
+  "name": "M2 (8-core CPU, 9-core GPU)",
+  "binnedOf": "M2",
+  "geekbench6": {
+   "single": "2600",
+   "multi": "10000"
+  },
+  "geekbench7": {
+   "single": "2374",
+   "multi": "9943"
+  },
+  "codename": "Staten",
+  "partNumber": "APL1109 / T8112",
+  "releaseDate": "2024.05",
+  "process": "TSMC N5P (5nm)",
+  "dieSize": "153.22 mm²",
+  "cpu": {
+   "specs": "4x 3.50 GHz Avalanche + 4x 2.42 GHz Blizzard",
+   "l2Cache": "16 MB (P-Core) + 4 MB (E-Core)"
+  },
+  "slc": "8 MB",
+  "gpu": "Apple 9-core (Apple8 Family, G14G)",
+  "npu": "16-core Neural Engine (15.8 TOPS)",
+  "memory": "LPDDR5-6400",
+  "architecture": "64-bit ARMv8.6-A"
+ },
+ {
+  "name": "M2 (8-core CPU, 8-core GPU)",
+  "binnedOf": "M2",
+  "geekbench6": {
+   "single": "2600",
+   "multi": "10000"
+  },
+  "geekbench7": {
+   "single": "2374",
+   "multi": "9943"
+  },
+  "wildlifeExtreme": "5689",
+  "codename": "Staten",
+  "partNumber": "APL1109 / T8112",
+  "releaseDate": "2022.06",
+  "process": "TSMC N5P (5nm)",
+  "dieSize": "153.22 mm²",
+  "cpu": {
+   "specs": "4x 3.50 GHz Avalanche + 4x 2.42 GHz Blizzard",
+   "l2Cache": "16 MB (P-Core) + 4 MB (E-Core)"
+  },
+  "slc": "8 MB",
+  "gpu": "Apple 8-core (Apple8 Family, G14G)",
+  "npu": "16-core Neural Engine (15.8 TOPS)",
+  "memory": "LPDDR5-6400",
+  "architecture": "64-bit ARMv8.6-A"
+ },
+ {
   "name": "M1 Ultra",
   "geekbench6": {
    "single": "2400",
@@ -375,7 +888,7 @@
    "single": "2263",
    "multi": "24355"
   },
-  "wildlifeExtreme": "15000",
+  "wildlifeExtreme": "29258",
   "codename": "Jade 4C",
   "partNumber": "T6002",
   "releaseDate": "2022.03",
@@ -392,6 +905,32 @@
   "architecture": "64-bit ARMv8.5-A"
  },
  {
+  "name": "M1 Ultra (20-core CPU, 48-core GPU)",
+  "binnedOf": "M1 Ultra",
+  "geekbench6": {
+   "single": "2400",
+   "multi": "17500"
+  },
+  "geekbench7": {
+   "single": "2263",
+   "multi": "24355"
+  },
+  "codename": "Jade 4C",
+  "partNumber": "T6002",
+  "releaseDate": "2022.03",
+  "process": "TSMC N5 (5nm)",
+  "dieSize": "864.7 mm²",
+  "cpu": {
+   "specs": "16x 3.20 GHz Firestorm + 4x 2.06 GHz Icestorm",
+   "l2Cache": "48 MB (P-Core) + 8 MB (E-Core)"
+  },
+  "slc": "96 MB",
+  "gpu": "Apple 48-core (Apple7 Family, G13D)",
+  "npu": "32-core Neural Engine (22 TOPS)",
+  "memory": "LPDDR5-6400",
+  "architecture": "64-bit ARMv8.5-A"
+ },
+ {
   "name": "M1 Max",
   "geekbench6": {
    "single": "2390",
@@ -401,7 +940,7 @@
    "single": "2238",
    "multi": "14121"
   },
-  "wildlifeExtreme": "10600",
+  "wildlifeExtreme": "20261",
   "codename": "Jade 2C",
   "partNumber": "T6001",
   "releaseDate": "2021.10",
@@ -413,6 +952,33 @@
   },
   "slc": "48 MB",
   "gpu": "Apple 32-core (Apple7 Family, G13G)",
+  "npu": "16-core Neural Engine",
+  "memory": "LPDDR5-6400",
+  "architecture": "64-bit ARMv8.5-A"
+ },
+ {
+  "name": "M1 Max (10-core CPU, 24-core GPU)",
+  "binnedOf": "M1 Max",
+  "geekbench6": {
+   "single": "2390",
+   "multi": "12500"
+  },
+  "geekbench7": {
+   "single": "2238",
+   "multi": "14121"
+  },
+  "wildlifeExtreme": "15730",
+  "codename": "Jade 2C",
+  "partNumber": "T6001",
+  "releaseDate": "2021.10",
+  "process": "TSMC N5 (5nm)",
+  "dieSize": "432.3 mm²",
+  "cpu": {
+   "specs": "8x 3.20 GHz Firestorm + 2x 2.06 GHz Icestorm",
+   "l2Cache": "24 MB (P-Core) + 4 MB (E-Core)"
+  },
+  "slc": "48 MB",
+  "gpu": "Apple 24-core (Apple7 Family, G13G)",
   "npu": "16-core Neural Engine",
   "memory": "LPDDR5-6400",
   "architecture": "64-bit ARMv8.5-A"
@@ -444,6 +1010,56 @@
   "architecture": "64-bit ARMv8.5-A"
  },
  {
+  "name": "M1 Pro (10-core CPU, 14-core GPU)",
+  "binnedOf": "M1 Pro",
+  "geekbench6": {
+   "single": "2380",
+   "multi": "12300"
+  },
+  "geekbench7": {
+   "single": "2255",
+   "multi": "14750"
+  },
+  "wildlifeExtreme": "9267",
+  "codename": "Jade C",
+  "partNumber": "T6000",
+  "releaseDate": "2021.10",
+  "process": "TSMC N5 (5nm)",
+  "dieSize": "253.17 mm²",
+  "cpu": {
+   "specs": "8x 3.20 GHz Firestorm + 2x 2.06 GHz Icestorm",
+   "l2Cache": "24 MB (P-Core) + 4 MB (E-Core)"
+  },
+  "slc": "24 MB",
+  "gpu": "Apple 14-core (Apple7 Family, G13G)",
+  "npu": "16-core Neural Engine",
+  "memory": "LPDDR5-6400",
+  "architecture": "64-bit ARMv8.5-A"
+ },
+ {
+  "name": "M1 Pro (8-core CPU, 14-core GPU)",
+  "binnedOf": "M1 Pro",
+  "geekbench6": {
+   "single": "2373",
+   "multi": "10858"
+  },
+  "wildlifeExtreme": "9267",
+  "codename": "Jade C",
+  "partNumber": "T6000",
+  "releaseDate": "2021.10",
+  "process": "TSMC N5 (5nm)",
+  "dieSize": "253.17 mm²",
+  "cpu": {
+   "specs": "6x 3.20 GHz Firestorm + 2x 2.06 GHz Icestorm",
+   "l2Cache": "24 MB (P-Core) + 4 MB (E-Core)"
+  },
+  "slc": "24 MB",
+  "gpu": "Apple 14-core (Apple7 Family, G13G)",
+  "npu": "16-core Neural Engine",
+  "memory": "LPDDR5-6400",
+  "architecture": "64-bit ARMv8.5-A"
+ },
+ {
   "name": "M1",
   "geekbench6": {
    "single": "2350",
@@ -465,6 +1081,33 @@
   },
   "slc": "8 MB",
   "gpu": "Apple 8-core (Apple7 Family, G13G)",
+  "npu": "16-core Neural Engine (11 TOPS)",
+  "memory": "LPDDR4X-4266",
+  "architecture": "64-bit ARMv8.5-A"
+ },
+ {
+  "name": "M1 (8-core CPU, 7-core GPU)",
+  "binnedOf": "M1",
+  "geekbench6": {
+   "single": "2350",
+   "multi": "8600"
+  },
+  "geekbench7": {
+   "single": "2189",
+   "multi": "8860"
+  },
+  "wildlifeExtreme": "4515",
+  "codename": "Tonga",
+  "partNumber": "APL1102 / T8103",
+  "releaseDate": "2020.11",
+  "process": "TSMC N5 (5nm)",
+  "dieSize": "123.04 mm²",
+  "cpu": {
+   "specs": "4x 3.20 GHz Firestorm + 4x 2.06 GHz Icestorm",
+   "l2Cache": "12 MB (P-Core) + 4 MB (E-Core)"
+  },
+  "slc": "8 MB",
+  "gpu": "Apple 7-core (Apple7 Family, G13G)",
   "npu": "16-core Neural Engine (11 TOPS)",
   "memory": "LPDDR4X-4266",
   "architecture": "64-bit ARMv8.5-A"
