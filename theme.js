@@ -1,4 +1,23 @@
 /**
+ * Light/dark preference: 'system' follows the device and is the default;
+ * 'light' and 'dark' are the user's explicit choice.
+ */
+const systemLightQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+
+function getThemePreference() {
+    let saved = null;
+    try { saved = localStorage.getItem('theme'); } catch (e) { }
+    return saved === 'light' || saved === 'dark' ? saved : 'system';
+}
+
+// Whether the page should be light right now, from the preference and the device setting
+function isLightTheme() {
+    const pref = getThemePreference();
+    if (pref === 'system') return !!(systemLightQuery && systemLightQuery.matches);
+    return pref === 'light';
+}
+
+/**
  * SECURITY PATCH: Validate that a string is a safe hex color.
  * Rejects anything that isn't #RGB, #RRGGBB, or #RRGGBBAA.
  */
@@ -203,7 +222,7 @@ function removeCustomAccent() {
     }
 
     const metaThemeColor = document.querySelector('meta[name="theme-color"]:not([media])');
-    const isLightMode = localStorage.getItem('theme') === 'light' || (document.body && document.body.classList.contains('light-mode'));
+    const isLightMode = isLightTheme() || (document.body && document.body.classList.contains('light-mode'));
     if (metaThemeColor && !isLightMode) {
         metaThemeColor.content = '#12100E';
     }
@@ -234,8 +253,7 @@ function initTheme() {
         meta.content = isLight ? '#FDFBFF' : '#12100E';
     };
 
-    const savedTheme = localStorage.getItem('theme');
-    if (savedTheme === 'light') {
+    if (isLightTheme()) {
         document.body.classList.add('light-mode');
         const icon = toggle.querySelector('.material-icons-round');
         if (icon) icon.textContent = 'light_mode';
@@ -250,9 +268,9 @@ function initTheme() {
     });
 }
 
-window.toggleTheme = function (clickedElement) {
-    document.body.classList.toggle('light-mode');
-    const isLight = document.body.classList.contains('light-mode');
+// Show the page in light or dark: body class, icons, browser theme colour and accent colours
+function applyThemeMode(isLight) {
+    document.body.classList.toggle('light-mode', isLight);
 
     // Update all theme-related icons in the app (header and settings modal)
     document.querySelectorAll('#theme-toggle .material-icons-round, #modal-theme-toggle .material-icons-round, #compare-theme-icon').forEach(i => {
@@ -291,12 +309,6 @@ window.toggleTheme = function (clickedElement) {
     };
     updateMetaColor(isLight);
 
-    if (isLight) {
-        localStorage.setItem('theme', 'light');
-    } else {
-        localStorage.setItem('theme', 'dark');
-    }
-
     // Re-apply Trans Pride or Accent if enabled (handles variable updates for the new mode)
     const isTransPride = localStorage.getItem('reptdoc_trans_pride') === 'true' ||
         (localStorage.getItem('reptdoc_trans_pride') !== 'false' && isTransAwarenessDate());
@@ -314,13 +326,38 @@ window.toggleTheme = function (clickedElement) {
     }
 }
 
+// Flip between light and dark; this becomes the user's explicit choice
+window.toggleTheme = function (clickedElement) {
+    const isLight = !document.body.classList.contains('light-mode');
+    localStorage.setItem('theme', isLight ? 'light' : 'dark');
+    applyThemeMode(isLight);
+};
+
+// Settings picker: 'system', 'light' or 'dark'
+window.setThemePreference = function (pref) {
+    localStorage.setItem('theme', pref);
+    const isLight = isLightTheme();
+    if (isLight !== document.body.classList.contains('light-mode')) applyThemeMode(isLight);
+};
+
+// On 'system', switch along with the device while the page is open
+if (systemLightQuery) {
+    const followSystemTheme = () => {
+        if (getThemePreference() !== 'system' || !document.body) return;
+        const isLight = isLightTheme();
+        if (isLight !== document.body.classList.contains('light-mode')) applyThemeMode(isLight);
+    };
+    if (systemLightQuery.addEventListener) systemLightQuery.addEventListener('change', followSystemTheme);
+    else if (systemLightQuery.addListener) systemLightQuery.addListener(followSystemTheme);
+}
+
 /**
  * Apply special Trans Pride multi-color theme
  * Uses the transgender flag colors: Light Blue (#55CDFC), Pink (#F7A8B8), White (#FFFFFF)
  */
 function applyTransPrideTheme() {
     const root = document.documentElement;
-    const isLight = localStorage.getItem('theme') === 'light';
+    const isLight = isLightTheme();
 
     // Trans flag colors
     const transBlue = '#55CDFC';
@@ -555,7 +592,7 @@ function applyPrideTheme(key) {
     const cfg = PRIDE_THEMES[key];
     if (!cfg) return;
     const root = document.documentElement;
-    const isLight = localStorage.getItem('theme') === 'light';
+    const isLight = isLightTheme();
     const L = cfg.light;
 
     // Only one pride theme at a time
@@ -775,11 +812,12 @@ function isTransAwarenessDate() {
     }
 })();
 
-// Apply the saved theme before first paint. theme.js runs from <head>, so <body>
-// doesn't exist yet; add the class the moment the parser creates it.
+// Apply the theme (the saved choice, or the device's setting by default) before
+// first paint. theme.js runs from <head>, so <body> doesn't exist yet; add the
+// class the moment the parser creates it.
 (function () {
     let isLight = false;
-    try { isLight = localStorage.getItem('theme') === 'light'; } catch (e) { }
+    try { isLight = isLightTheme(); } catch (e) { }
     if (!isLight) return;
     const apply = () => {
         if (!document.body) return false;
