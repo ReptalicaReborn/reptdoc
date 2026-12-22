@@ -16,7 +16,7 @@
   "npu": "Qualcomm Hexagon NPU",
   "modem": "Snapdragon 5G sub-6 Rel.17",
   "dsp": "Qualcomm Hexagon",
-  "memory": "16-bit Dual-channel LPDDR5 6400MT"
+  "memory": "16-bit Dual-channel LPDDR5 6400MT/s"
  },
  {
   "name": "Snapdragon 6 Gen 4",
@@ -120,7 +120,7 @@
  },
  {
   "name": "Snapdragon 6s 4G Gen 2",
-  "binnedOf": "Snapdragon 680",
+  "binnedOf": "Snapdragon 680 / 685",
   "geekbench6": {
    "single": "490",
    "multi": "1519"
@@ -229,7 +229,7 @@
   "wildlifeExtreme": "122",
   "codename": "Bengal / Khaje",
   "partNumber": "SM6225",
-  "releaseDate": "2021.10 / 2023.3",
+  "releaseDate": "2021.10 / 2023.03",
   "process": "TSMC 6nm (N6)",
   "dieSize": "32.45mm²",
   "architecture": "ARMv8-A",

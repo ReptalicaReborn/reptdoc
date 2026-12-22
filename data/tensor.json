@@ -110,7 +110,7 @@
   "dieSize": "135.16 mm²",
   "architecture": "ARMv9",
   "cpu": {
-   "specs": "1x 2.91 GHz Cortex-X3 + 4x 2.37 GHz Cortex-A715) + 4x 1.70 GHz Cortex-A510",
+   "specs": "1x 2.91 GHz Cortex-X3 + 4x 2.37 GHz Cortex-A715 + 4x 1.70 GHz Cortex-A510",
    "l2Cache": "1MB (X3) + 4x 256KB (A715) + 2x 256KB (4x A510)",
    "l3Cache": "8 MB"
   },

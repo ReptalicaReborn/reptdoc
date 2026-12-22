@@ -38,7 +38,7 @@
  {
   "name": "HiSilicon Kirin 655",
   "partNumber": "Hi6250",
-  "releaseDate": "Q4 2016",
+  "releaseDate": "2016.Q4",
   "process": "TSMC 16nm FinFET+",
   "dieSize": "unknown",
   "architecture": "ARMv8-A",
@@ -56,7 +56,7 @@
  {
   "name": "HiSilicon Kirin 650",
   "partNumber": "Hi6250",
-  "releaseDate": "Q2 2016",
+  "releaseDate": "2016.Q2",
   "process": "TSMC 16nm FinFET+",
   "dieSize": "unknown",
   "architecture": "ARMv8-A",
@@ -74,7 +74,7 @@
  {
   "name": "HiSilicon Kirin 620",
   "partNumber": "Hi6620",
-  "releaseDate": "Q1 2015",
+  "releaseDate": "2015.Q1",
   "process": "TSMC 28nm HPM",
   "dieSize": "unknown",
   "architecture": "ARMv8-A",

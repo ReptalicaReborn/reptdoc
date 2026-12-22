@@ -2,7 +2,7 @@
  {
   "name": "MediaTek Dimensity 9600 Pro",
   "releaseDate": "2026.09",
-  "partnumber": "MT6995",
+  "partNumber": "MT6995",
   "process": "TSMC 2nm (N2P)",
   "geekbench6": {
    "single": "4291",
@@ -37,7 +37,7 @@
   "wildlifeExtreme": "8321",
   "steelNomadLite": "3390",
   "cpu": {
-   "specs": "1x C1-Ultra @ 4.21 GHz + 3x C1-Premium @ 3.50 GHz + 4x C1-Pro @ 2.70 GHz ",
+   "specs": "1x C1-Ultra @ 4.21 GHz + 3x C1-Premium @ 3.50 GHz + 4x C1-Pro @ 2.70 GHz",
    "l2Cache": "2 MB (C1-Ultra) + 3x 1 MB (C1-Premium) + 4x 512 KB (C1-Pro)",
    "l3Cache": "16 MB"
   },
