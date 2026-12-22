@@ -5193,7 +5193,7 @@ button.cmp-head-chip.is-placeholder:hover {
 }
 
 .cmp-val .cache-size {
-    color: var(--cmp-color);
+    color: color-mix(in srgb, var(--cmp-color) 85%, var(--md-sys-color-on-surface)); /* readable on its tint */
     background: color-mix(in srgb, var(--cmp-color) 14%, transparent);
 }
 
