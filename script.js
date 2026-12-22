@@ -2100,7 +2100,7 @@ function getBrandLogoGlobal(manufacturer, size) {
 
 
 function goToCompare(chipName) {
-    window.location.href = `compare.html?chip=${chipName}`;
+    window.location.href = `compare.html?chip=${encodeURIComponent(chipName)}`;
 }
 
 function initComparison() {
