@@ -3700,6 +3700,14 @@ body.light-mode .accent-preset[data-color="#FFFFFF"] {
     background: #000000 !important;
 }
 
+/* A white tick can't be seen on pale swatches. The bisexual flag is dark all over */
+.accent-preset[data-color="#FFEB3B"] .accent-preset-check,
+body:not(.light-mode) .accent-preset[data-color="#FFFFFF"] .accent-preset-check,
+.accent-preset-flag:not([data-color="bisexual-pride"]) .accent-preset-check {
+    color: #000;
+    text-shadow: none;
+}
+
 .custom-color-picker {
     overflow: hidden;
 }
@@ -3733,7 +3741,7 @@ body.light-mode .accent-preset[data-color="#FFFFFF"] {
     font-size: 16px;
     color: #fff;
     background: rgba(0, 0, 0, 0.25);
-    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+    text-shadow: 0 0 2px #000, 0 1px 3px rgba(0, 0, 0, 0.7);
     pointer-events: none;
 }
 
