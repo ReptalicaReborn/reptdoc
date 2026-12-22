@@ -529,6 +529,7 @@ function loadDieshots() {
             })
             .catch(err => {
                 console.error(err);
+                dieshotIndexPromise = null; // retry on the next request
                 return { byChip: new Map(), byId: new Map() };
             });
     }
@@ -3078,16 +3079,6 @@ document.addEventListener('click', (e) => {
             break;
         default:
             break;
-    }
-});
-
-// Event delegation for change events (language select)
-document.addEventListener('change', (e) => {
-    const target = e.target.closest('[data-action]');
-    if (!target) return;
-
-    if (target.dataset.action === 'changeLanguage') {
-        window.changeLanguage(target.value);
     }
 });
 
