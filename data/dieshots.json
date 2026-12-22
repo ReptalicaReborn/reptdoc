@@ -12,7 +12,7 @@
   "id": "dimensity-7300",
   "title": "Dimensity 7300",
   "brand": "Mediatek",
-  "desc": "Midranger AP released in 2022, manufactured with TSMC N4 process.",
+  "desc": "Midranger AP released in 2024, manufactured with TSMC N4 process.",
   "chips": [
    "MediaTek Dimensity 7300"
   ]
@@ -111,7 +111,7 @@
   "id": "exynos-990",
   "title": "Exynos 990",
   "brand": "Samsung",
-  "desc": "AP released in 2020, Samsung 8nm. Used in Galaxy S20 series.",
+  "desc": "AP released in 2020, Samsung 7nm. Used in Galaxy S20 series.",
   "chips": [
    "Exynos 990"
   ]
