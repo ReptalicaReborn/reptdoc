@@ -1196,7 +1196,7 @@ function loadAllSeries() {
 
 // Language Initialization
 function initLang() {
-    // Apply Language-Specific Classes for Smart Typography (e.g. Inter for RU/ARZ)
+    // Apply Language-Specific Classes for Smart Typography (e.g. Cyrillic for RU, see style.css)
     document.body.className = document.body.className.replace(/\blang-\S+/g, '');
     document.body.classList.add(`lang-${currentLang}`);
     document.documentElement.lang = currentLang;
