@@ -15,6 +15,7 @@ ReptDoc is a lightweight, responsive web application serving as a comprehensive 
 * **Die Shots:** Annotated die shots show up in a chip's expanded card and open in an in-site viewer. Shots are listed in `data/dieshots.json` (`chips` must match chip names exactly) with images in `assets/dieshots/`.
 * **Customizable UI:** Full Dark / Light mode support with personalized accent colors.
 * **Search Functionality:** Quickly pinpoint the exact silicon you are looking for.
+* **Direct Links:** Every series has its own address (like `index.html#snapdragon-8`), so you can bookmark or share it.
 
 ## 🚀 Running Locally
 Because ReptDoc is built as a static client-side web application using HTML, CSS, and Vanilla JavaScript, there are absolutely no build steps or package managers required to work on it.
@@ -45,7 +46,7 @@ Massive thanks to the awesome community members helping bringing ReptDoc to thei
 ## 🤝 Contributing
 Contributions are highly welcomed, especially when it comes to keeping benchmark scores and specification data accurate. If you notice an error in the data or have newly released chip data to add:
 1. Fork the repository
-2. Edit the matching file in `data/` (one JSON file per series, e.g. `data/snapdragon-8.json`). A brand-new series also needs an entry in `seriesDataMap` in `script.js` and a nav link in `index.html`
+2. Edit the matching file in `data/` (one JSON file per series, e.g. `data/snapdragon-8.json`). A brand-new series also needs an entry in `seriesDataMap` in `script.js` and a nav link in `index.html` (its key is what goes after the `#` in its address)
 3. Open a Pull Request!
 
 If you'd like to reach out directly regarding contributions or suggestions, contact **thatReppy** on Discord.
