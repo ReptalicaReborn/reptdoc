@@ -291,10 +291,7 @@ function applyThemeMode(isLight) {
     syncThemeIcon();
 
     // Re-apply Trans Pride or Accent if enabled (handles variable updates for the new mode)
-    const isTransPride = localStorage.getItem('reptdoc_trans_pride') === 'true' ||
-        (localStorage.getItem('reptdoc_trans_pride') !== 'false' && isTransAwarenessDate());
-
-    if (isTransPride) {
+    if (isTransPrideOn()) {
         applyTransPrideTheme();
     } else if (getActivePrideKey()) {
         applyPrideTheme(getActivePrideKey());
@@ -561,6 +558,12 @@ function prideFlagGradient(key, direction) {
     return `linear-gradient(${direction || 'to right'}, ${stops.join(', ')})`;
 }
 
+// Trans pride: chosen in settings, or on by itself on awareness dates
+function isTransPrideOn() {
+    const choice = localStorage.getItem('reptdoc_trans_pride');
+    return choice === 'true' || (choice !== 'false' && isTransAwarenessDate());
+}
+
 // Key of the pride theme chosen in settings (and enabled), or null
 function getActivePrideKey() {
     if (localStorage.getItem('reptdoc_accent_enabled') !== 'true') return null;
@@ -746,10 +749,7 @@ function isTransAwarenessDate() {
     }
 
     // Apply Trans Pride theme if explicitly enabled OR if it's an awareness date and not explicitly disabled
-    const isTransPride = localStorage.getItem('reptdoc_trans_pride') === 'true' ||
-        (localStorage.getItem('reptdoc_trans_pride') !== 'false' && isTransAwarenessDate());
-
-    if (isTransPride) {
+    if (isTransPrideOn()) {
         applyTransPrideTheme();
         return;
     }

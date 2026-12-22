@@ -1266,8 +1266,9 @@ function showSettingsModal() {
     }
 
     // Get saved accent color or default
-    const savedAccent = localStorage.getItem('reptdoc_accent') || '#E6C275';
-    const isAccentEnabled = localStorage.getItem('reptdoc_accent_enabled') === 'true';
+    const currentAccent = () => isTransPrideOn() ? 'trans-pride' : localStorage.getItem('reptdoc_accent') || '';
+    const savedAccent = currentAccent() || '#E6C275';
+    const isAccentEnabled = isTransPrideOn() || localStorage.getItem('reptdoc_accent_enabled') === 'true';
     const isLightMode = document.body.classList.contains('light-mode');
     const themePref = getThemePreference();
     const pridePresets = getPrideAccentPresets();
@@ -1394,6 +1395,20 @@ function showSettingsModal() {
 
     showWindow(modal, modal.querySelector('.modal-close-btn'));
 
+    // Tab goes to the chosen theme and language, the arrow keys to the others
+    modal.querySelectorAll('[role="radiogroup"]').forEach(group => {
+        const options = [...group.querySelectorAll('[role="radio"]')];
+        const reachable = option => options.forEach(o => { o.tabIndex = o === option ? 0 : -1; });
+        reachable(options.find(o => o.classList.contains('active')) || options[0]);
+        group.addEventListener('focusin', (e) => reachable(e.target));
+        group.addEventListener('keydown', (e) => {
+            const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+            if (!step) return;
+            e.preventDefault();
+            options[(options.indexOf(e.target) + step + options.length) % options.length].focus();
+        });
+    });
+
     // Theme mode tiles
     const syncModeTiles = () => {
         const pref = getThemePreference();
@@ -1432,7 +1447,7 @@ function showSettingsModal() {
     // Ring the selected swatch and name it next to the "Colors" label
     const markSelectedAccent = () => {
         const enabled = accentToggle.checked;
-        const value = localStorage.getItem('reptdoc_accent') || '';
+        const value = currentAccent();
         let label = '';
         let matched = false;
         modal.querySelectorAll('.accent-preset').forEach(btn => {
@@ -1450,6 +1465,8 @@ function showSettingsModal() {
 
     accentToggle.addEventListener('change', (e) => {
         const enabled = e.target.checked;
+        // Switched on by the date, not by hand: remember it, so switching back on brings it back
+        if (!enabled && isTransPrideOn()) localStorage.setItem('reptdoc_accent', 'trans-pride');
         localStorage.setItem('reptdoc_accent_enabled', enabled);
 
         accentPicker.disabled = !enabled;
@@ -1480,6 +1497,7 @@ function showSettingsModal() {
     // Handle color picker change
     accentPicker.addEventListener('input', (e) => {
         const color = e.target.value;
+        localStorage.setItem('reptdoc_accent_enabled', 'true');
         localStorage.setItem('reptdoc_accent', color);
         localStorage.setItem('reptdoc_trans_pride', 'false');
         accentPreview.style.background = color;
@@ -1492,6 +1510,7 @@ function showSettingsModal() {
     modal.querySelectorAll('.accent-preset').forEach(btn => {
         btn.addEventListener('click', () => {
             const color = btn.dataset.color;
+            localStorage.setItem('reptdoc_accent_enabled', 'true');
             localStorage.setItem('reptdoc_accent', color);
 
             if (color === 'trans-pride') {
