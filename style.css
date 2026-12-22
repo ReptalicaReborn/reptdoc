@@ -574,6 +574,18 @@ html, body {
     outline-offset: 2px;
 }
 
+/* Arabic: each text reads in its own direction, so chip names in Latin letters don't scramble the
+   sentence around them. The layout itself stays left to right. */
+body:is(.lang-ar_SA, .lang-arz),
+body:is(.lang-ar_SA, .lang-arz) input {
+    text-align: left;
+}
+
+body:is(.lang-ar_SA, .lang-arz) :not(select, option),
+body:is(.lang-ar_SA, .lang-arz) ::placeholder {
+    unicode-bidi: plaintext;
+}
+
 /* For screen readers only */
 .visually-hidden {
     position: absolute;

@@ -998,19 +998,27 @@ const changelogData = [
     }
 ];
 
-let currentLang = localStorage.getItem('reptdoc_lang');
-if (!currentLang) {
-    const userLang = navigator.language || navigator.userLanguage;
-    if (userLang.startsWith('vi')) currentLang = 'vi';
-    else if (userLang.startsWith('tl') || userLang.startsWith('fil')) currentLang = 'tl';
-    else if (userLang.startsWith('id')) currentLang = 'id';
-    else if (userLang.startsWith('hu')) currentLang = 'hu';
-    else if (userLang.startsWith('zh')) currentLang = 'zh_MO';
-    else if (userLang.startsWith('hi')) currentLang = 'hi';
-    else if (userLang.startsWith('tr')) currentLang = 'tr';
-    else if (userLang.startsWith('ml')) currentLang = 'ml';
-    else currentLang = 'en';
+// The site's language for each browser language
+const BROWSER_LANGUAGES = {
+    en: 'en', vi: 'vi', tl: 'tl', fil: 'tl', id: 'id', hu: 'hu', zh: 'zh_MO', hi: 'hi', tr: 'tr', ml: 'ml',
+    ru: 'ru', de: 'de', pl: 'pl', ro: 'ro', bg: 'bg', km: 'km', ar: 'ar_SA', arz: 'arz', 'ar-eg': 'arz'
+};
+
+// The first of the browser's languages that the site has
+function detectLanguage() {
+    for (const tag of navigator.languages || [navigator.language]) {
+        const lower = tag.toLowerCase();
+        const lang = BROWSER_LANGUAGES[lower] || BROWSER_LANGUAGES[lower.split('-')[0]];
+        if (lang) return lang;
+    }
+    return 'en';
 }
+
+let currentLang = localStorage.getItem('reptdoc_lang') || detectLanguage();
+
+// How browsers and screen readers write the site's languages, where that's different
+const LANGUAGE_TAGS = { zh_MO: 'zh-Hans', ar_SA: 'ar-SA', arz: 'ar-EG', 'de@informal': 'de' };
+const languageTag = lang => LANGUAGE_TAGS[lang] || lang;
 
 let loadedTranslations = {};
 
@@ -1114,7 +1122,7 @@ function initLang() {
     // Apply Language-Specific Classes for Smart Typography (e.g. Cyrillic for RU, see style.css)
     document.body.className = document.body.className.replace(/\blang-\S+/g, '');
     document.body.classList.add(`lang-${currentLang}`);
-    document.documentElement.lang = currentLang;
+    document.documentElement.lang = languageTag(currentLang);
 
     // Translate Page Title
     if (document.title.includes('Compare') || document.title.includes('So sánh')) {
@@ -1167,6 +1175,8 @@ function initLang() {
     if (compareDesc) compareDesc.textContent = t('compare_desc');
 
     // Breadcrumbs on compare page
+    const breadcrumbHome = document.querySelector('.breadcrumbs a[href="index.html"]');
+    if (breadcrumbHome) breadcrumbHome.textContent = t('home');
     const breadcrumbCurrent = document.querySelector('.breadcrumbs .current');
     if (breadcrumbCurrent && document.getElementById('comparison-container')) {
         breadcrumbCurrent.textContent = t('compare_breadcrumb');
@@ -1369,7 +1379,7 @@ function showSettingsModal() {
                     <h3 class="settings-section-title"><span class="material-icons-round" aria-hidden="true" translate="no">translate</span>${escapeHtml(t('language'))}</h3>
                     <div class="lang-grid" role="radiogroup" aria-label="${escapeHtml(t('language'))}">
                         ${languages.map(([code, native, english]) => `
-                            <button type="button" class="lang-option${code === currentLang ? ' active' : ''}" data-lang="${code}" role="radio" aria-checked="${code === currentLang}" lang="${code.replace('_', '-').replace('@informal', '')}">
+                            <button type="button" class="lang-option${code === currentLang ? ' active' : ''}" data-lang="${code}" role="radio" aria-checked="${code === currentLang}" lang="${languageTag(code)}">
                                 <span class="lang-option-text">
                                     <span class="lang-option-native">${escapeHtml(native)}</span>
                                     <span class="lang-option-english">${escapeHtml(english)}</span>
