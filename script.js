@@ -1610,7 +1610,7 @@ function renderWelcomePage() {
                 <button class="btn-contained" data-action="openSettings" style="display: flex; align-items: center; gap: 8px; padding: 10px 24px; min-height: 44px; height: auto; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.2); white-space: normal; text-align: center; justify-content: center; flex: 0 1 auto; max-width: 100%;">
                     <div style="display: flex; gap: 2px; flex-shrink: 0;">
                         <span class="material-icons-round" style="font-size: 20px;" aria-hidden="true" translate="no">translate</span>
-                        <span class="material-icons-round" style="font-size: 20px;" aria-hidden="true" translate="no">dark_mode</span>
+                        <span class="material-icons-round" id="theme-icon" style="font-size: 20px;" aria-hidden="true" translate="no">dark_mode</span>
                     </div>
                     <span style="font-weight: 600;">${t('lang_theme_btn') || 'Language & Theme'}</span>
                 </button>
@@ -1718,6 +1718,7 @@ function renderWelcomePage() {
             </div>
         </div>
     `;
+    window.syncThemeIcon?.();
 }
 
 // Switch series and re-render table
@@ -2551,7 +2552,8 @@ function syncSelectorCards() {
 window.focusCompareSearch = function (slot) {
     const input = document.getElementById(`input-chip-${slot}`);
     if (!input) return;
-    input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const lessMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    input.scrollIntoView({ behavior: lessMotion ? 'auto' : 'smooth', block: 'center' });
     input.focus({ preventScroll: true });
 };
 
@@ -3085,7 +3087,7 @@ function prefetchChipData() {
 document.addEventListener('DOMContentLoaded', async () => {
     await loadLocales();
     initLang();
-    initTheme();
+    window.initTheme?.(); // the chips still show if theme.js didn't load
 
     initMobileMenu();
     initSettings();

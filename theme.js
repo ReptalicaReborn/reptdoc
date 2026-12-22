@@ -277,12 +277,18 @@ function initTheme() {
     syncBrowserColor();
 }
 
+// The "Language & Theme" button shows the current mode
+function syncThemeIcon() {
+    const icon = document.getElementById('theme-icon');
+    if (icon) icon.textContent = document.body.classList.contains('light-mode') ? 'light_mode' : 'dark_mode';
+}
+document.addEventListener('DOMContentLoaded', syncThemeIcon);
+
 // Show the page in light or dark: body class, icons, browser theme colour and accent colours
 function applyThemeMode(isLight) {
     document.body.classList.toggle('light-mode', isLight);
 
-    const icon = document.getElementById('compare-theme-icon');
-    if (icon) icon.textContent = isLight ? 'light_mode' : 'dark_mode';
+    syncThemeIcon();
 
     // Re-apply Trans Pride or Accent if enabled (handles variable updates for the new mode)
     const isTransPride = localStorage.getItem('reptdoc_trans_pride') === 'true' ||
@@ -777,9 +783,3 @@ function isTransAwarenessDate() {
     const observer = new MutationObserver(() => { if (apply()) observer.disconnect(); });
     observer.observe(document.documentElement, { childList: true });
 })();
-
-// Keep the compare page's combined language/theme button icon in sync with the theme.
-document.addEventListener('DOMContentLoaded', () => {
-    const icon = document.getElementById('compare-theme-icon');
-    if (icon) icon.textContent = document.body.classList.contains('light-mode') ? 'light_mode' : 'dark_mode';
-});

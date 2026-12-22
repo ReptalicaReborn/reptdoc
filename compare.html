@@ -51,7 +51,7 @@
         <!-- Main Content -->
         <main class="main-content">
             <header class="top-bar">
-                <div style="display: flex; align-items: center; gap: 12px;">
+                <div class="top-bar-start">
                     <button class="btn-icon mobile-menu-btn" id="menu-toggle" aria-label="Toggle menu">
                         <span class="material-icons-round" aria-hidden="true" translate="no">menu</span>
                     </button>
@@ -61,14 +61,14 @@
                         <span class="current">Compare</span>
                     </div>
                 </div>
-                <div class="actions" style="display: flex; gap: 12px;">
-                    <button class="btn-contained tooltip" id="share-comparison" title="Copy share link" style="display: flex; align-items: center; gap: 8px; padding: 0 20px; height: 40px; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); background-color: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); font-size: 14px; font-weight: 500; border: none; cursor: pointer;">
-                        <span class="material-icons-round" style="font-size: 18px;" aria-hidden="true" translate="no">share</span>
+                <div class="actions">
+                    <button class="btn-contained tooltip" id="share-comparison" title="Copy share link">
+                        <span class="material-icons-round" aria-hidden="true" translate="no">share</span>
                         Share
                     </button>
-                    <button class="btn-contained" data-action="openSettings" style="display: flex; align-items: center; gap: 8px; padding: 0 20px; height: 40px; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); background-color: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); font-size: 14px; font-weight: 500; border: none; cursor: pointer;">
-                        <span class="material-icons-round" style="font-size: 18px;" aria-hidden="true" translate="no">translate</span>
-                        <span class="material-icons-round" id="compare-theme-icon" style="font-size: 18px;" aria-hidden="true" translate="no">dark_mode</span>
+                    <button class="btn-contained" data-action="openSettings">
+                        <span class="material-icons-round" aria-hidden="true" translate="no">translate</span>
+                        <span class="material-icons-round" id="theme-icon" aria-hidden="true" translate="no">dark_mode</span>
                         <span class="lang-theme-btn-label">Language & Theme</span>
                     </button>
                 </div>

@@ -586,6 +586,19 @@ body:is(.lang-ar_SA, .lang-arz) ::placeholder {
     unicode-bidi: plaintext;
 }
 
+/* For people who asked their device for less motion */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-delay: 0s !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        transition-delay: 0s !important;
+    }
+}
+
 /* For screen readers only */
 .visually-hidden {
     position: absolute;
@@ -602,7 +615,9 @@ body {
     background-color: var(--md-sys-color-background);
     background-image: var(--gradient-surface);
     color: var(--md-sys-color-on-background);
+    height: 100vh; /* for browsers without dvh */
     height: 100dvh;
+    color-scheme: dark; /* native parts, like the search filter's list */
     overflow: hidden;
     line-height: 1.5;
     transition: background-color 0.3s ease, color 0.3s ease;
@@ -928,6 +943,39 @@ body {
     padding: 0 8px;
     gap: 16px;
     flex-shrink: 0;
+    container-type: inline-size;
+}
+
+/* The menu button and breadcrumbs get the room that's left */
+.top-bar-start {
+    flex: 1 1 0;
+    min-width: 48px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+/* A narrow bar first drops the breadcrumbs' parents, then the breadcrumbs, then the button's text */
+@container (max-width: 750px) {
+    .breadcrumbs > :not(.current) {
+        display: none;
+    }
+}
+
+@container (max-width: 590px) {
+    .top-bar .breadcrumbs {
+        display: none;
+    }
+}
+
+@container (max-width: 480px) {
+    .lang-theme-btn-label { /* still there for screen readers */
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
 }
 
 /* Mobile Menu Button (Now also used for Desktop Collapse) */
@@ -949,6 +997,7 @@ body {
     align-items: center;
     gap: 8px;
     color: #FFFFFF;
+    min-width: 0;
     font-size: 13.5px;
     font-weight: 500;
     white-space: nowrap;
@@ -979,6 +1028,8 @@ body {
 .breadcrumbs .current {
     font-weight: 500;
     color: #FFFFFF;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* Search Box - Floating Style */
@@ -986,6 +1037,7 @@ body {
     display: flex;
     gap: 12px;
     align-items: center;
+    min-width: 0;
 }
 
 .search-box {
@@ -1030,6 +1082,7 @@ body {
     display: flex;
     align-items: center;
     gap: 0;
+    min-width: 0;
 }
 
 .search-filter-select {
@@ -1065,10 +1118,18 @@ body {
 .search-filter-group .search-box {
     border-radius: 0 var(--shape-corner-full) var(--shape-corner-full) 0;
     width: 240px;
+    min-width: 0;
 }
 
 .search-filter-group .search-box:focus-within {
     width: 280px;
+}
+
+/* iPhones and iPads zoom in when you tap a field with smaller text than this */
+@supports (-webkit-touch-callout: none) {
+    select.search-filter-select {
+        font-size: 16px;
+    }
 }
 
 body.light-mode .search-filter-select {
@@ -1700,6 +1761,10 @@ a.btn-contained {
     background: color-mix(in srgb, #9E9E9E 20%, transparent);
     color: #9E9E9E;
     border: 1px solid color-mix(in srgb, #9E9E9E 30%, transparent);
+}
+
+body.light-mode .badge-c4 {
+    color: #505050;
 }
 
 .badge-gpu {
@@ -2810,12 +2875,17 @@ body.light-mode .cpu-cluster:hover {
         gap: 8px;
     }
 
+    .top-bar-start {
+        flex: none;
+    }
+
     .breadcrumbs {
         display: none;
     }
 
     .actions {
         flex: 1;
+        justify-content: flex-end;
         width: 100%;
     }
 
@@ -4935,6 +5005,15 @@ body.light-mode .quick-pick:hover {
 /* ---------- Top bar buttons (Share, Language & Theme) ----------
    "button" so they outrank the pride themes' gradient buttons: their icons would vanish on it */
 .top-bar button.btn-contained {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 20px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 500;
+    white-space: nowrap;
     background: var(--ui-section-bg) !important;
     border: 1px solid var(--ui-section-border) !important;
     color: var(--md-sys-color-on-surface) !important;
@@ -4942,6 +5021,7 @@ body.light-mode .quick-pick:hover {
 }
 
 .top-bar .btn-contained .material-icons-round {
+    font-size: 18px;
     color: var(--md-sys-color-primary);
 }
 
