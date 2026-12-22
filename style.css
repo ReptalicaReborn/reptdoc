@@ -2984,6 +2984,9 @@ body.light-mode .cpu-cluster:hover {
         margin: 0;
         width: 100%;
         overflow: hidden;
+        /* Skip the work for cards that are off screen: a search can show 250 of them */
+        content-visibility: auto;
+        contain-intrinsic-height: auto 470px; /* about one card */
     }
 
     /* Smaller card sizing on mobile */

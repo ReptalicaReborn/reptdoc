@@ -412,8 +412,10 @@ function renderTable(chips, matches) {
                     `).join('')}
                 </div>`;
 
+        // Only what fits on a screen fades in: animating hundreds of cards slows typing down
+        const entrance = index < 24 ? `fadeIn 0.4s ease ${Math.min(index, 12) * 0.04}s both` : 'none';
         return `
-            <div class="chip-card" id="card-${index}" style="animation: fadeIn 0.4s ease both; animation-delay: ${Math.min(index, 12) * 0.04}s;" data-action="toggleCard" data-index="${index}">
+            <div class="chip-card" id="card-${index}" style="animation: ${entrance};" data-action="toggleCard" data-index="${index}">
                 <div class="chip-card-header">
                     <div class="chip-card-icon">${getBrandLogoGlobal(shown.manufacturer, '32px')}</div>
                     <div class="chip-card-title-group">
