@@ -1,3 +1,18 @@
+// Where site data is blocked, every use of localStorage throws, which left the whole page blank.
+// Remember the settings for this visit only instead.
+try {
+    localStorage.getItem('theme');
+} catch (e) {
+    const saved = new Map();
+    Object.defineProperty(window, 'localStorage', {
+        value: {
+            getItem: key => saved.has(key) ? saved.get(key) : null,
+            setItem: (key, value) => { saved.set(key, String(value)); },
+            removeItem: key => { saved.delete(key); }
+        }
+    });
+}
+
 /**
  * Light/dark preference: 'system' follows the device and is the default;
  * 'light' and 'dark' are the user's explicit choice.
