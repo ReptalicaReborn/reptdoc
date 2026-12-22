@@ -16,8 +16,8 @@ const read = (path) => readFileSync(join(ROOT, path));
 // Loaded once per instance, while it starts up
 const wasmReady = initWasm(read('assets/og/resvg.wasm'));
 const fonts = [
-  { name: 'Inter', data: read('assets/og/inter-400.woff'), weight: 400, style: 'normal' },
-  { name: 'Inter', data: read('assets/og/inter-700.woff'), weight: 700, style: 'normal' },
+  { name: 'Google Sans', data: read('assets/og/google-sans-400.woff'), weight: 400, style: 'normal' },
+  { name: 'Google Sans', data: read('assets/og/google-sans-700.woff'), weight: 700, style: 'normal' },
 ];
 const chips = new Map(
   readdirSync(join(ROOT, 'data'))
@@ -97,7 +97,7 @@ function pctDiff(value, other) {
 function valueCell(value, other, align) {
   const win = value !== null && (other === null || value > other);
   const pct = win ? pctDiff(value, other) : null;
-  const number = h('div', { display: 'flex', fontSize: 40, fontWeight: 700, color: win ? COLORS.accent : COLORS.muted },
+  const number = h('div', { display: 'flex', fontSize: 40, lineHeight: 1.1, fontWeight: 700, color: win ? COLORS.accent : COLORS.muted },
     value === null ? '—' : value.toLocaleString('en-US'));
   const badge = pct && h('div', { display: 'flex', fontSize: 22, fontWeight: 700, color: COLORS.pride ? (COLORS.pride.badgeText || '#1A1A2E') : COLORS.bg, ...fill(COLORS.accent),
     borderRadius: 14, padding: '2px 10px', margin: align === 'left' ? '0 0 0 12px' : '0 12px 0 0' }, pct);
@@ -117,7 +117,7 @@ function row(r) {
       h('div', { width: `${pct}%`, height: 14, borderRadius: 7, ...(wins ? fill(COLORS.accent) : { backgroundColor: COLORS.muted }) }));
   };
   return h('div', { display: 'flex', flexDirection: 'column', marginTop: 14 }, [
-    h('div', { display: 'flex', justifyContent: 'center', fontSize: 22, color: COLORS.muted, marginBottom: 6 }, r.label),
+    h('div', { display: 'flex', justifyContent: 'center', fontSize: 22, lineHeight: 1.2, color: COLORS.muted, marginBottom: 6 }, r.label),
     h('div', { display: 'flex', alignItems: 'center' }, [
       valueCell(r.a, r.b, 'left'),
       h('div', { display: 'flex', flex: 1, alignItems: 'center', gap: 12, margin: '0 16px' }, [bar(r.a, aWins, 'left'), bar(r.b, bWins, 'right')]),
@@ -137,7 +137,7 @@ function chipHeader(chip, align) {
 function card(a, b, host) {
   const rows = buildRows(a, b).slice(0, 4);
   return h('div', { display: 'flex', flexDirection: 'column', width: 1200, height: 630, padding: '44px 56px', boxSizing: 'border-box',
-    backgroundColor: COLORS.bg, fontFamily: 'Inter', color: COLORS.text }, [
+    backgroundColor: COLORS.bg, fontFamily: 'Google Sans', color: COLORS.text }, [
     h('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between' }, [
       chipHeader(a, 'left'),
       h('div', { display: 'flex', fontSize: 28, fontWeight: 700, color: COLORS.accent, margin: '0 28px' }, 'VS'),

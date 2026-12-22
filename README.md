@@ -53,4 +53,4 @@ If you'd like to reach out directly regarding contributions or suggestions, cont
 ## 📝 License
 This project operates under the **MIT License**. Feel free to tinker with it.
 
-The fonts in `assets/fonts/` keep their own licenses: Google Sans and Share Tech Mono use the [SIL Open Font License](https://openfontlicense.org), and Material Icons uses [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+The fonts in `assets/fonts/` and `assets/og/` keep their own licenses: Google Sans and Share Tech Mono use the [SIL Open Font License](https://openfontlicense.org), and Material Icons uses [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0).
