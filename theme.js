@@ -43,7 +43,9 @@ function sanitizeCssValue(val) {
  * @returns {string} - Resulting hex color
  */
 function mixColors(color1, percent, color2) {
-    const rgb1Match = color1.match(/\d+/g);
+    const rgb1Match = color1[0] === '#'
+        ? [1, 3, 5].map(i => parseInt(color1.slice(i, i + 2), 16))
+        : color1.match(/\d+/g);
     if (!rgb1Match || rgb1Match.length < 3) return color2; // Fallback
     const r1 = parseInt(rgb1Match[0]);
     const g1 = parseInt(rgb1Match[1]);
@@ -62,15 +64,66 @@ function mixColors(color1, percent, color2) {
     return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
+// WCAG contrast between two hex colors, from 1 (same) to 21 (black on white). Text needs 4.5, big titles 3.
+function contrastRatio(hexA, hexB) {
+    const luminance = (hex) => [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
+        const v = parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255;
+        return sum + weight * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    }, 0);
+    const a = luminance(hexA);
+    const b = luminance(hexB);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
 /**
  * Get contrasting text color (black or white) for a given hex background
  */
 function getContrastColor(hexColor) {
-    const r = parseInt(hexColor.slice(1, 3), 16);
-    const g = parseInt(hexColor.slice(3, 5), 16);
-    const b = parseInt(hexColor.slice(5, 7), 16);
-    const yiq = ((r * 299) + (g * 587) + (b * 114)) / 1000;
-    return (yiq >= 128) ? '#000000' : '#FFFFFF';
+    return contrastRatio('#000000', hexColor) > contrastRatio('#FFFFFF', hexColor) ? '#000000' : '#FFFFFF';
+}
+
+// The color itself if text in it is readable on that surface, otherwise the same hue, just dark
+// (or light) enough to be: yellow text on white, for one. Badges put the text on a 20% tint
+// of its own color, which is harder to read than the plain surface, so that's what has to work.
+function readableShade(hex, surface) {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const max = Math.max(r, g, b);
+    const range = max - Math.min(r, g, b);
+    let l = max - range / 2;
+    const s = range ? range / (1 - Math.abs(2 * l - 1)) : 0;
+    let hue = 0;
+    if (range) hue = max === r ? ((g - b) / range + 6) % 6 : max === g ? (b - r) / range + 2 : (r - g) / range + 4;
+
+    const step = getContrastColor(surface) === '#FFFFFF' ? 0.01 : -0.01;
+    while (contrastRatio(hex, mixColors(hex, 20, surface)) < 4.5 && l + step > 0 && l + step < 1) {
+        l += step;
+        hex = '#' + [0, 8, 4].map(n => {
+            const k = (n + hue * 2) % 12;
+            const v = l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+            return Math.round(v * 255).toString(16).padStart(2, '0');
+        }).join('');
+    }
+    return hex;
+}
+
+// Background of the cards in light mode (--md-sys-color-surface-container-lowest), the same in every theme
+const LIGHT_CARD = '#F2EFE6';
+
+// Color the browser's toolbar like the page, whatever the theme. Before <body> exists there's
+// nothing to read it from; initTheme() covers that.
+function syncBrowserColor() {
+    if (!document.body) return;
+    const background = getComputedStyle(document.body).getPropertyValue('--md-sys-color-background').trim();
+    if (!background) return;
+    let meta = document.querySelector('meta[name="theme-color"]:not([media])');
+    if (!meta) {
+        // The two in the page follow the device's light/dark setting, which isn't always the site's
+        document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.remove());
+        meta = document.createElement('meta');
+        meta.name = 'theme-color';
+        document.head.appendChild(meta);
+    }
+    meta.content = background;
 }
 
 /**
@@ -103,22 +156,24 @@ function applyCustomAccent(hexColor) {
 
     const root = document.documentElement;
     const mixBaseDark = '#050505';
-    const mixBaseLight = '#ffffff';
 
     // 1. Apply Dark Mode Colors (to :root)
     const rD = parseInt(darkThemeHex.slice(1, 3), 16);
     const gD = parseInt(darkThemeHex.slice(3, 5), 16);
     const bD = parseInt(darkThemeHex.slice(5, 7), 16);
     const rgbDark = `rgb(${rD}, ${gD}, ${bD})`;
-    const contrastDark = getContrastColor(darkThemeHex);
+    // Buttons, links and headings use the primary color as text, so it has to be readable; the tints don't
+    const darkCard = mixColors(rgbDark, 16, mixBaseDark);
+    const darkPrimary = readableShade(darkThemeHex, darkCard);
 
-    root.style.setProperty('--md-sys-color-primary', rgbDark);
-    root.style.setProperty('--md-sys-color-on-primary', contrastDark);
-    root.style.setProperty('--md-sys-color-primary-container', mixColors(rgbDark, 30, mixBaseDark));
-    root.style.setProperty('--md-sys-color-on-primary-container', mixColors(rgbDark, 90, '#ffffff'));
+    root.style.setProperty('--md-sys-color-primary', darkPrimary);
+    root.style.setProperty('--md-sys-color-on-primary', getContrastColor(darkPrimary));
+    const darkPrimaryContainer = mixColors(rgbDark, 30, mixBaseDark);
+    root.style.setProperty('--md-sys-color-primary-container', darkPrimaryContainer);
+    root.style.setProperty('--md-sys-color-on-primary-container', readableShade(mixColors(rgbDark, 90, '#ffffff'), darkPrimaryContainer));
     root.style.setProperty('--md-sys-color-surface-container', mixColors(rgbDark, 12, mixBaseDark));
     root.style.setProperty('--md-sys-color-surface-container-low', mixColors(rgbDark, 8, mixBaseDark));
-    root.style.setProperty('--md-sys-color-surface-container-high', mixColors(rgbDark, 16, mixBaseDark));
+    root.style.setProperty('--md-sys-color-surface-container-high', darkCard);
     root.style.setProperty('--md-sys-color-surface-container-highest', mixColors(rgbDark, 22, mixBaseDark));
     root.style.setProperty('--md-sys-color-secondary-container', mixColors(rgbDark, 25, mixBaseDark));
     root.style.setProperty('--md-sys-color-on-secondary-container', mixColors(rgbDark, 90, '#FFFFFF'));
@@ -130,14 +185,13 @@ function applyCustomAccent(hexColor) {
     root.style.setProperty('--md-sys-color-background', tintedBackgroundDark);
     root.style.setProperty('--md-sys-color-surface', tintedBackgroundDark);
     root.style.setProperty('--gradient-surface', `radial-gradient(circle at top right, ${darkGradientStart}, ${tintedBackgroundDark} 70%)`);
-    root.style.setProperty('--md-sys-color-tertiary', mixColors(rgbDark, 50, '#A6C8FF'));
+    root.style.setProperty('--md-sys-color-tertiary', readableShade(mixColors(rgbDark, 50, '#A6C8FF'), darkCard));
 
     // 2. Apply Light Mode Colors (via dynamic <style> tag)
     const rL = parseInt(lightThemeHex.slice(1, 3), 16);
     const gL = parseInt(lightThemeHex.slice(3, 5), 16);
     const bL = parseInt(lightThemeHex.slice(5, 7), 16);
     const rgbLight = `rgb(${rL}, ${gL}, ${bL})`;
-    const contrastLight = getContrastColor(lightThemeHex);
 
     let styleTag = document.getElementById('dynamic-theme-styles');
     if (!styleTag) {
@@ -146,10 +200,10 @@ function applyCustomAccent(hexColor) {
         (document.head || document.documentElement).appendChild(styleTag);
     }
 
-    const lightPrimary = rgbLight;
-    const lightOnPrimary = contrastLight;
+    const lightPrimary = readableShade(lightThemeHex, LIGHT_CARD);
+    const lightOnPrimary = getContrastColor(lightPrimary);
     const lightPrimaryContainer = mixColors(rgbLight, 25, '#ffffff');
-    const lightOnPrimaryContainer = mixColors(rgbLight, 90, '#000000');
+    const lightOnPrimaryContainer = readableShade(mixColors(rgbLight, 90, '#000000'), lightPrimaryContainer);
     const lightSecondaryContainer = mixColors(rgbLight, 15, '#E1E3E8');
     const lightBackground = mixColors(rgbLight, 12, '#FDFBFF');
     const lightSidebar = mixColors(rgbLight, 8, '#F6F8FC');
@@ -179,15 +233,7 @@ function applyCustomAccent(hexColor) {
         body.light-mode .breadcrumbs { background: ${mixColors(rgbLight, 5, '#FFFFFF')} !important; }
     `;
 
-    // 3. Update Meta Theme Color
-    const body = document.body;
-    if (body) {
-        const isLightMode = body.classList.contains('light-mode');
-        const metaThemeColor = document.querySelector('meta[name="theme-color"]:not([media])');
-        if (metaThemeColor) {
-            metaThemeColor.content = isLightMode ? lightBackground : tintedBackgroundDark;
-        }
-    }
+    syncBrowserColor();
 
     // console.log('ReptDoc: Custom accent applied:', hexColor);
 }
@@ -221,93 +267,22 @@ function removeCustomAccent() {
         styleTag.remove();
     }
 
-    const metaThemeColor = document.querySelector('meta[name="theme-color"]:not([media])');
-    const isLightMode = isLightTheme() || (document.body && document.body.classList.contains('light-mode'));
-    if (metaThemeColor && !isLightMode) {
-        metaThemeColor.content = '#12100E';
-    }
+    syncBrowserColor();
 
     console.log('ReptDoc: Accent reset to default');
 }
 
-// Theme Toggle Logic
+// Runs once the page is parsed
 function initTheme() {
-    const toggle = document.getElementById('theme-toggle');
-    if (!toggle) return;
-
-    const updateMetaColor = (isLight) => {
-        let meta = document.querySelector('meta[name="theme-color"]:not([media])');
-        if (!meta) {
-            document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.remove());
-            meta = document.createElement('meta');
-            meta.name = 'theme-color';
-            document.head.appendChild(meta);
-        }
-
-        // If Custom Accent Enabled, don't overwrite meta for dark mode!
-        const isAccentEnabled = localStorage.getItem('reptdoc_accent_enabled') === 'true';
-        if (isAccentEnabled && !isLight) {
-            // Already handled by applyCustomAccent
-            return;
-        }
-        meta.content = isLight ? '#FDFBFF' : '#12100E';
-    };
-
-    if (isLightTheme()) {
-        document.body.classList.add('light-mode');
-        const icon = toggle.querySelector('.material-icons-round');
-        if (icon) icon.textContent = 'light_mode';
-        updateMetaColor(true);
-    } else {
-        updateMetaColor(false);
-    }
-
-    toggle.addEventListener('click', () => {
-        const icon = toggle.querySelector('.material-icons-round');
-        window.toggleTheme(icon);
-    });
+    syncBrowserColor();
 }
 
 // Show the page in light or dark: body class, icons, browser theme colour and accent colours
 function applyThemeMode(isLight) {
     document.body.classList.toggle('light-mode', isLight);
 
-    // Update all theme-related icons in the app (header and settings modal)
-    document.querySelectorAll('#theme-toggle .material-icons-round, #modal-theme-toggle .material-icons-round, #compare-theme-icon').forEach(i => {
-        i.textContent = isLight ? 'light_mode' : 'dark_mode';
-    });
-
-    // Update text label in settings modal if it exists
-    const modalToggleLabel = document.querySelector('#modal-theme-toggle span:not(.material-icons-round)');
-    if (modalToggleLabel && typeof window.t === 'function') {
-        modalToggleLabel.textContent = isLight ? (window.t('light_mode') || 'Light') : (window.t('dark_mode') || 'Dark');
-    }
-
-    // Update Meta
-    const updateMetaColor = (isLight) => {
-        let meta = document.querySelector('meta[name="theme-color"]:not([media])');
-        if (!meta) {
-            document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.remove());
-            meta = document.createElement('meta');
-            meta.name = 'theme-color';
-            document.head.appendChild(meta);
-        }
-
-        const isAccentEnabled = localStorage.getItem('reptdoc_accent_enabled') === 'true';
-        if (isAccentEnabled && !isLight) {
-            // Apply accent-based dark background if accent is enabled
-            const savedAccent = localStorage.getItem('reptdoc_accent');
-            if (savedAccent) {
-                // Approximate the tinted background logic
-                meta.content = '#1C1915'; // Fallback to a dark-tinted neutral
-            } else {
-                meta.content = '#12100E';
-            }
-        } else {
-            meta.content = isLight ? '#FDFBFF' : '#12100E';
-        }
-    };
-    updateMetaColor(isLight);
+    const icon = document.getElementById('compare-theme-icon');
+    if (icon) icon.textContent = isLight ? 'light_mode' : 'dark_mode';
 
     // Re-apply Trans Pride or Accent if enabled (handles variable updates for the new mode)
     const isTransPride = localStorage.getItem('reptdoc_trans_pride') === 'true' ||
@@ -324,6 +299,7 @@ function applyThemeMode(isLight) {
             if (savedAccent) applyCustomAccent(savedAccent);
         }
     }
+    syncBrowserColor();
 }
 
 // Flip between light and dark; this becomes the user's explicit choice
@@ -411,7 +387,7 @@ function applyTransPrideTheme() {
     styleTag.innerHTML = `
         /* Trans Pride Light Mode */
         body.light-mode {
-            --md-sys-color-primary: #C74B7A;
+            --md-sys-color-primary: ${readableShade('#C74B7A', LIGHT_CARD)};
             --md-sys-color-on-primary: #FFFFFF;
             --md-sys-color-primary-container: #FFD9E4;
             --md-sys-color-on-primary-container: #3E0021;
@@ -419,7 +395,7 @@ function applyTransPrideTheme() {
             --md-sys-color-background: #FFF5F8;
             --md-sys-color-surface: #FFF5F8;
             --gradient-surface: radial-gradient(circle at top left, #FFE4EC, #FFF5F8 50%, #E4F4FF 100%);
-            --md-sys-color-tertiary: #2C8BC7;
+            --md-sys-color-tertiary: ${readableShade('#2C8BC7', LIGHT_CARD)};
         }
         body.light-mode .sidebar { background-color: #F8F0F5 !important; }
         body.light-mode .chip-table thead th { background-color: #F0EBF4 !important; }
@@ -439,25 +415,7 @@ function applyTransPrideTheme() {
             z-index: 10;
         }
 
-        /* Animated gradient on logo text */
-        .trans-pride-theme .logo-area h2 {
-            background: linear-gradient(135deg, ${transBlue}, ${transPink}, ${transWhite}, ${transPink}, ${transBlue}) !important;
-            background-size: 300% 300% !important;
-            -webkit-background-clip: text !important;
-            background-clip: text !important;
-            -webkit-text-fill-color: transparent !important;
-            animation: transGradientShift 6s ease-in-out infinite !important;
-        }
-
-        /* Welcome title gradient */
-        .trans-pride-theme .welcome-title {
-            background: linear-gradient(135deg, ${transBlue}, ${transPink}, ${transWhite}, ${transPink}, ${transBlue}) !important;
-            background-size: 300% 300% !important;
-            -webkit-background-clip: text !important;
-            background-clip: text !important;
-            -webkit-text-fill-color: transparent !important;
-            animation: transGradientShift 6s ease-in-out infinite !important;
-        }
+        ${prideTitleStyles('.trans-pride-theme', [transBlue, transPink, transWhite, transPink], ['#2C8BC7', '#C74B7A'])}
 
         /* Benchmark bars with trans colors */
         .trans-pride-theme .benchmark-bar {
@@ -487,36 +445,56 @@ function applyTransPrideTheme() {
                 linear-gradient(135deg, ${transBlue}, ${transPink}, ${transWhite}, ${transPink}, ${transBlue}) border-box !important;
         }
 
-        /* Comparison header gradient */
-        .trans-pride-theme .compare-header h1 {
-            background: linear-gradient(135deg, ${transBlue}, ${transPink}) !important;
+        /* Scrollbar trans colors */
+        .trans-pride-theme ::-webkit-scrollbar-thumb:hover {
+            background: linear-gradient(${transPink}, ${transBlue}) !important;
+        }
+    `;
+
+    syncBrowserColor();
+}
+
+/**
+ * Flag gradient on the logo and the page titles, slowly moving back and forth on the logo and home title.
+ * Flag colors are often too pale for a light page (white even disappears), so light mode has its own.
+ */
+function prideTitleStyles(cls, darkColors, lightColors) {
+    const once = (colors) => `linear-gradient(135deg, ${colors.join(', ')})`;
+    const loop = (colors) => once([...colors, colors[0]]);
+    return `
+        ${cls} { --pride-title: ${once(darkColors)}; --pride-title-loop: ${loop(darkColors)}; }
+        ${cls} body.light-mode { --pride-title: ${once(lightColors)}; --pride-title-loop: ${loop(lightColors)}; }
+
+        ${cls} .logo-area h2,
+        ${cls} .welcome-title,
+        ${cls} .compare-header h1 {
+            background-image: var(--pride-title) !important;
             -webkit-background-clip: text !important;
             background-clip: text !important;
             -webkit-text-fill-color: transparent !important;
         }
 
-        /* Scrollbar trans colors */
-        .trans-pride-theme ::-webkit-scrollbar-thumb:hover {
-            background: linear-gradient(${transPink}, ${transBlue}) !important;
+        @media (prefers-reduced-motion: no-preference) {
+            ${cls} .logo-area h2,
+            ${cls} .welcome-title {
+                background-image: var(--pride-title-loop) !important;
+                background-size: 300% 300% !important;
+                animation: prideGradientShift 6s ease-in-out infinite !important;
+            }
         }
 
-        @keyframes transGradientShift {
+        @keyframes prideGradientShift {
             0% { background-position: 0% 50%; }
             50% { background-position: 100% 50%; }
             100% { background-position: 0% 50%; }
-        }
-    `;
-
-    // Meta theme color
-    const metaThemeColor = document.querySelector('meta[name="theme-color"]:not([media])');
-    if (metaThemeColor) {
-        metaThemeColor.content = isLight ? '#FFF5F8' : '#08080C';
-    }
+        }`;
 }
 
 /**
  * Flag-based pride themes, selected as the '<key>-pride' accent preset. Each one lists its
- * flag stripes (color, weight) plus the palette used for dark and light mode.
+ * flag stripes (color, weight) plus the palette used for dark and light mode. `text` is the title
+ * gradient; the light one uses the flag's darker colors. `button` and `onButton` are only needed
+ * where the site's usual dark text can't be read on the `bar` gradient.
  * Keep the stripes/gradients in sync with PRIDE in netlify/functions/compare-card.mjs.
  */
 const PRIDE_THEMES = {
@@ -526,17 +504,16 @@ const PRIDE_THEMES = {
         bar: ['#FCF434', '#9C59D1'],
         text: ['#FCF434', '#FFFFFF', '#9C59D1', '#C9A6EE'],
         dark: { primary: '#FCF434', tint: '#9C59D1', tertiary: '#C9A6EE', glow: '#FCF434' },
-        light: { primary: '#7A6D00', container: '#FFF9A8', onContainer: '#211E00', secondary: '#E9DDF6', bg: '#FAF7FF', edge1: '#FFFBC9', edge2: '#EADCF8', tertiary: '#7A3FB5', sidebar: '#F3EDF9', thead: '#EEE6F6', row: '#F3EDF9', crumbs: '#F6F0FB' },
-        metaDark: '#0A0810', metaLight: '#FAF7FF',
+        light: { text: ['#8F8200', '#9C59D1'], primary: '#7A6D00', container: '#FFF9A8', onContainer: '#211E00', secondary: '#E9DDF6', bg: '#FAF7FF', edge1: '#FFFBC9', edge2: '#EADCF8', tertiary: '#7A3FB5', sidebar: '#F3EDF9', thead: '#EEE6F6', row: '#F3EDF9', crumbs: '#F6F0FB' },
     },
     gay: {
         label: 'Gay',
         stripes: [['#078D70', 1], ['#26CEAA', 1], ['#98E8C1', 1], ['#FFFFFF', 1], ['#7BADE2', 1], ['#5049CC', 1], ['#3D1A78', 1]],
         bar: ['#26CEAA', '#5049CC'],
+        button: ['#26CEAA', '#7BADE2'],
         text: ['#26CEAA', '#98E8C1', '#7BADE2', '#9A94FF'],
         dark: { primary: '#98E8C1', tint: '#26CEAA', tertiary: '#7BADE2', glow: '#5049CC' },
-        light: { primary: '#00705A', container: '#C6F3DF', onContainer: '#00201A', secondary: '#DCE3F8', bg: '#F4FBF8', edge1: '#D8F5EA', edge2: '#DDDFF8', tertiary: '#3D4FB8', sidebar: '#EBF5F1', thead: '#E4F0EC', row: '#EBF5F1', crumbs: '#EEF7F3' },
-        metaDark: '#08100E', metaLight: '#F4FBF8',
+        light: { text: ['#078D70', '#5049CC', '#3D1A78'], primary: '#00705A', container: '#C6F3DF', onContainer: '#00201A', secondary: '#DCE3F8', bg: '#F4FBF8', edge1: '#D8F5EA', edge2: '#DDDFF8', tertiary: '#3D4FB8', sidebar: '#EBF5F1', thead: '#E4F0EC', row: '#EBF5F1', crumbs: '#EEF7F3' },
     },
     lesbian: {
         label: 'Lesbian',
@@ -544,17 +521,16 @@ const PRIDE_THEMES = {
         bar: ['#FF9A56', '#D162A4'],
         text: ['#FF9A56', '#FFFFFF', '#D162A4', '#F08CC4'],
         dark: { primary: '#FF9A56', tint: '#D162A4', tertiary: '#F08CC4', glow: '#EF7627' },
-        light: { primary: '#B33C00', container: '#FFDCC8', onContainer: '#3A0F00', secondary: '#F7DDEA', bg: '#FFF7F2', edge1: '#FFE6D6', edge2: '#F8DCEB', tertiary: '#A30262', sidebar: '#FAF0EA', thead: '#F5E8E2', row: '#FAF0EA', crumbs: '#FDF3EE' },
-        metaDark: '#100A07', metaLight: '#FFF7F2',
+        light: { text: ['#D52D00', '#D162A4', '#A30262'], primary: '#B33C00', container: '#FFDCC8', onContainer: '#3A0F00', secondary: '#F7DDEA', bg: '#FFF7F2', edge1: '#FFE6D6', edge2: '#F8DCEB', tertiary: '#A30262', sidebar: '#FAF0EA', thead: '#F5E8E2', row: '#FAF0EA', crumbs: '#FDF3EE' },
     },
     bisexual: {
         label: 'Bisexual',
         stripes: [['#D60270', 2], ['#9B4F96', 1], ['#0038A8', 2]],
         bar: ['#D60270', '#0038A8'],
+        onButton: '#FFFFFF',
         text: ['#FF5FAE', '#C58AD0', '#6F9BFF'],
         dark: { primary: '#FF5FAE', tint: '#9B4F96', tertiary: '#7FA6FF', glow: '#0038A8' },
-        light: { primary: '#B0015C', container: '#FFD8EA', onContainer: '#3E0021', secondary: '#E6DAF2', bg: '#FCF6FB', edge1: '#FFE0EF', edge2: '#DCE4FA', tertiary: '#0038A8', sidebar: '#F6EEF5', thead: '#F0E6EF', row: '#F6EEF5', crumbs: '#F9F1F8' },
-        metaDark: '#0D080D', metaLight: '#FCF6FB',
+        light: { text: ['#D60270', '#9B4F96', '#0038A8'], primary: '#B0015C', container: '#FFD8EA', onContainer: '#3E0021', secondary: '#E6DAF2', bg: '#FCF6FB', edge1: '#FFE0EF', edge2: '#DCE4FA', tertiary: '#0038A8', sidebar: '#F6EEF5', thead: '#F0E6EF', row: '#F6EEF5', crumbs: '#F9F1F8' },
     },
     pansexual: {
         label: 'Pansexual',
@@ -562,8 +538,7 @@ const PRIDE_THEMES = {
         bar: ['#FF218C', '#FFD800', '#21B1FF'],
         text: ['#FF5FAE', '#FFD800', '#21B1FF'],
         dark: { primary: '#FFD800', tint: '#21B1FF', tertiary: '#FF6FB0', glow: '#FF218C' },
-        light: { primary: '#7A6500', container: '#FFF0A0', onContainer: '#211A00', secondary: '#D6EEFB', bg: '#FFFBF0', edge1: '#FFE3F0', edge2: '#DAF0FF', tertiary: '#0A7BB5', sidebar: '#F8F4E8', thead: '#F2EDDD', row: '#F8F4E8', crumbs: '#FBF7EA' },
-        metaDark: '#0B0A07', metaLight: '#FFFBF0',
+        light: { text: ['#F0147F', '#8F7A00', '#0A7BB5'], primary: '#7A6500', container: '#FFF0A0', onContainer: '#211A00', secondary: '#D6EEFB', bg: '#FFFBF0', edge1: '#FFE3F0', edge2: '#DAF0FF', tertiary: '#0A7BB5', sidebar: '#F8F4E8', thead: '#F2EDDD', row: '#F8F4E8', crumbs: '#FBF7EA' },
     },
 };
 
@@ -602,10 +577,8 @@ function applyPrideTheme(key) {
 
     if (!isLight) {
         const mixBaseDark = '#050505';
-        // mixColors() reads rgb(...) strings
-        const toRgb = (hex) => hexToRgba(hex, 1).replace('rgba', 'rgb').replace(', 1)', ')');
-        const primary = toRgb(cfg.dark.primary);
-        const tint = toRgb(cfg.dark.tint);
+        const primary = cfg.dark.primary;
+        const tint = cfg.dark.tint;
 
         root.style.setProperty('--md-sys-color-primary', cfg.dark.primary);
         root.style.setProperty('--md-sys-color-on-primary', '#1A1A1A');
@@ -623,7 +596,7 @@ function applyPrideTheme(key) {
         const tintedBg = mixColors(tint, 5, mixBaseDark);
         root.style.setProperty('--md-sys-color-background', tintedBg);
         root.style.setProperty('--md-sys-color-surface', tintedBg);
-        root.style.setProperty('--gradient-surface', `radial-gradient(circle at top left, ${mixColors(toRgb(cfg.dark.glow), 12, mixBaseDark)}, ${tintedBg} 50%, ${mixColors(tint, 16, mixBaseDark)} 100%)`);
+        root.style.setProperty('--gradient-surface', `radial-gradient(circle at top left, ${mixColors(cfg.dark.glow, 12, mixBaseDark)}, ${tintedBg} 50%, ${mixColors(tint, 16, mixBaseDark)} 100%)`);
         root.style.setProperty('--md-sys-color-tertiary', cfg.dark.tertiary);
     }
 
@@ -637,11 +610,11 @@ function applyPrideTheme(key) {
     const cls = `.${key}-pride-theme`;
     const textGradient = `linear-gradient(135deg, ${[...cfg.text, cfg.text[0]].join(', ')})`;
     const barGradient = `linear-gradient(90deg, ${cfg.bar.join(', ')})`;
-    const buttonGradient = `linear-gradient(135deg, ${cfg.bar.join(', ')})`;
+    const buttonGradient = `linear-gradient(135deg, ${(cfg.button || cfg.bar).join(', ')})`;
     styleTag.innerHTML = `
         /* ${cfg.label} Pride Light Mode */
         body.light-mode {
-            --md-sys-color-primary: ${L.primary};
+            --md-sys-color-primary: ${readableShade(L.primary, LIGHT_CARD)};
             --md-sys-color-on-primary: #FFFFFF;
             --md-sys-color-primary-container: ${L.container};
             --md-sys-color-on-primary-container: ${L.onContainer};
@@ -649,7 +622,7 @@ function applyPrideTheme(key) {
             --md-sys-color-background: ${L.bg};
             --md-sys-color-surface: ${L.bg};
             --gradient-surface: radial-gradient(circle at top left, ${L.edge1}, ${L.bg} 50%, ${L.edge2} 100%);
-            --md-sys-color-tertiary: ${L.tertiary};
+            --md-sys-color-tertiary: ${readableShade(L.tertiary, LIGHT_CARD)};
         }
         body.light-mode .sidebar { background-color: ${L.sidebar} !important; }
         body.light-mode .chip-table thead th { background-color: ${L.thead} !important; }
@@ -669,15 +642,7 @@ function applyPrideTheme(key) {
             z-index: 10;
         }
 
-        ${cls} .logo-area h2,
-        ${cls} .welcome-title {
-            background: ${textGradient} !important;
-            background-size: 300% 300% !important;
-            -webkit-background-clip: text !important;
-            background-clip: text !important;
-            -webkit-text-fill-color: transparent !important;
-            animation: prideGradientShift 6s ease-in-out infinite !important;
-        }
+        ${prideTitleStyles(cls, cfg.text, L.text)}
 
         ${cls} .benchmark-bar {
             background: ${barGradient} !important;
@@ -689,7 +654,7 @@ function applyPrideTheme(key) {
 
         ${cls} .btn-contained {
             background: ${buttonGradient} !important;
-            color: #1A1A2E !important;
+            color: ${cfg.onButton || '#1A1A2E'} !important;
         }
         ${cls} .btn-contained:hover {
             box-shadow: 0 8px 24px ${hexToRgba(cfg.bar[cfg.bar.length - 1], 0.3)}, 0 4px 12px ${hexToRgba(cfg.bar[0], 0.3)} !important;
@@ -703,28 +668,12 @@ function applyPrideTheme(key) {
                 ${textGradient} border-box !important;
         }
 
-        ${cls} .compare-header h1 {
-            background: ${buttonGradient} !important;
-            -webkit-background-clip: text !important;
-            background-clip: text !important;
-            -webkit-text-fill-color: transparent !important;
-        }
-
         ${cls} ::-webkit-scrollbar-thumb:hover {
             background: linear-gradient(${cfg.bar.join(', ')}) !important;
         }
-
-        @keyframes prideGradientShift {
-            0% { background-position: 0% 50%; }
-            50% { background-position: 100% 50%; }
-            100% { background-position: 0% 50%; }
-        }
     `;
 
-    const metaThemeColor = document.querySelector('meta[name="theme-color"]:not([media])');
-    if (metaThemeColor) {
-        metaThemeColor.content = isLight ? cfg.metaLight : cfg.metaDark;
-    }
+    syncBrowserColor();
 }
 
 function removePrideTheme() {

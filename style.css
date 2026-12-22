@@ -507,9 +507,15 @@ body.light-mode .nav-back-home:hover {
     box-shadow: 0 4px 15px rgba(143, 78, 0, 0.2);
 }
 
-/* Invert Apple logo in light mode */
-body.light-mode .brand-logo-apple {
+/* Logos that would disappear into the background: white ones in light mode, dark ones in dark mode */
+body.light-mode .brand-logo-apple,
+body.light-mode .brand-logo-qualcomm {
     filter: invert(1);
+}
+
+body:not(.light-mode) .brand-logo-samsung,
+body:not(.light-mode) .brand-logo-unisoc {
+    filter: brightness(0) invert(1);
 }
 
 /* Light mode chip-card styling for all screens */
@@ -1961,7 +1967,7 @@ body.light-mode .cpu-cluster:hover {
 .result-item small {
     color: var(--md-sys-color-on-surface-variant);
     font-size: 12px;
-    opacity: 0.8;
+    opacity: 0.9;
 }
 
 
@@ -4855,8 +4861,9 @@ body.light-mode .quick-pick:hover {
     font-weight: 500;
 }
 
-/* ---------- Top bar buttons (Share, Language & Theme) ---------- */
-.top-bar .btn-contained {
+/* ---------- Top bar buttons (Share, Language & Theme) ----------
+   "button" so they outrank the pride themes' gradient buttons: their icons would vanish on it */
+.top-bar button.btn-contained {
     background: var(--ui-section-bg) !important;
     border: 1px solid var(--ui-section-border) !important;
     color: var(--md-sys-color-on-surface) !important;
@@ -4867,7 +4874,7 @@ body.light-mode .quick-pick:hover {
     color: var(--md-sys-color-primary);
 }
 
-.top-bar .btn-contained:hover {
+.top-bar button.btn-contained:hover {
     background: var(--ui-selected-bg) !important;
     border-color: var(--md-sys-color-primary) !important;
 }

@@ -27,12 +27,13 @@ const chips = new Map(
 );
 
 const DEFAULT_COLORS = { bg: '#12100E', text: '#EDE0D4', muted: '#9C9387', accent: '#E6C275', bar: '#3A342C', pride: null };
-// Flag stripes [color, weight] and bar gradient per pride theme.
+// Flag stripes [color, weight] and bar gradient per pride theme. `badge` and `badgeText` are only
+// needed where the usual dark text can't be read on the bar gradient.
 // Keep in sync with PRIDE_THEMES in theme.js.
 const PRIDE = {
   trans: { stripes: [['#55CDFC', 1], ['#F7A8B8', 1], ['#FFFFFF', 1], ['#F7A8B8', 1], ['#55CDFC', 1]], bar: ['#55CDFC', '#F7A8B8'] },
   nonbinary: { stripes: [['#FCF434', 1], ['#FFFFFF', 1], ['#9C59D1', 1], ['#2C2C2C', 1]], bar: ['#FCF434', '#9C59D1'] },
-  gay: { stripes: [['#078D70', 1], ['#26CEAA', 1], ['#98E8C1', 1], ['#FFFFFF', 1], ['#7BADE2', 1], ['#5049CC', 1], ['#3D1A78', 1]], bar: ['#26CEAA', '#5049CC'] },
+  gay: { stripes: [['#078D70', 1], ['#26CEAA', 1], ['#98E8C1', 1], ['#FFFFFF', 1], ['#7BADE2', 1], ['#5049CC', 1], ['#3D1A78', 1]], bar: ['#26CEAA', '#5049CC'], badge: ['#26CEAA', '#7BADE2'] },
   lesbian: { stripes: [['#D52D00', 1], ['#EF7627', 1], ['#FF9A56', 1], ['#FFFFFF', 1], ['#D162A4', 1], ['#B55690', 1], ['#A30262', 1]], bar: ['#FF9A56', '#D162A4'] },
   bisexual: { stripes: [['#D60270', 2], ['#9B4F96', 1], ['#0038A8', 2]], bar: ['#D60270', '#0038A8'], badgeText: '#FFFFFF' },
   pansexual: { stripes: [['#FF218C', 1], ['#FFD800', 1], ['#21B1FF', 1]], bar: ['#FF218C', '#FFD800', '#21B1FF'] },
@@ -82,8 +83,8 @@ function buildRows(a, b) {
 }
 
 // Solid accent, or the flag gradient for a pride theme
-const fill = (color) => (COLORS.pride
-  ? { backgroundImage: `linear-gradient(90deg, ${COLORS.pride.bar.join(', ')})` } : { backgroundColor: color });
+const fill = (color, stops = COLORS.pride?.bar) => (stops
+  ? { backgroundImage: `linear-gradient(90deg, ${stops.join(', ')})` } : { backgroundColor: color });
 
 const h = (type, style, children) => ({ type, props: { style, children } });
 
@@ -99,7 +100,7 @@ function valueCell(value, other, align) {
   const pct = win ? pctDiff(value, other) : null;
   const number = h('div', { display: 'flex', fontSize: 40, lineHeight: 1.1, fontWeight: 700, color: win ? COLORS.accent : COLORS.muted },
     value === null ? '—' : value.toLocaleString('en-US'));
-  const badge = pct && h('div', { display: 'flex', fontSize: 22, fontWeight: 700, color: COLORS.pride ? (COLORS.pride.badgeText || '#1A1A2E') : COLORS.bg, ...fill(COLORS.accent),
+  const badge = pct && h('div', { display: 'flex', fontSize: 22, fontWeight: 700, color: COLORS.pride ? (COLORS.pride.badgeText || '#1A1A2E') : COLORS.bg, ...fill(COLORS.accent, COLORS.pride?.badge),
     borderRadius: 14, padding: '2px 10px', margin: align === 'left' ? '0 0 0 12px' : '0 12px 0 0' }, pct);
   const parts = align === 'left' ? [number, badge] : [badge, number];
   return h('div', { display: 'flex', alignItems: 'center', width: 290, justifyContent: align === 'left' ? 'flex-start' : 'flex-end' },
