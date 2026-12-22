@@ -586,7 +586,8 @@ body:is(.lang-ar_SA, .lang-arz) ::placeholder {
     unicode-bidi: plaintext;
 }
 
-/* For people who asked their device for less motion */
+/* For people who asked their device for less motion. Transitions are off, not just very short:
+   a short one on every element makes switching between light and dark slow on long lists */
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -594,8 +595,7 @@ body:is(.lang-ar_SA, .lang-arz) ::placeholder {
         animation-duration: 0.01ms !important;
         animation-delay: 0s !important;
         animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
-        transition-delay: 0s !important;
+        transition: none !important;
     }
 }
 
