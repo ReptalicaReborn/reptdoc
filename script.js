@@ -132,11 +132,17 @@ function getNestedValue(obj, path) {
     return (val !== undefined && val !== null) ? val : '-';
 }
 
+const UNKNOWN_VALUES = ['unknown', 'unspecified', 'not specified'];
+
+function isEmptySpecValue(v) {
+    return !v || ['-', 'n/a', ...UNKNOWN_VALUES].includes(String(v).trim().toLowerCase());
+}
+
 function formatValue(val) {
     if (!val) return val;
     let text = String(val);
-    const lower = text.toLowerCase();
-    if (lower === 'unknown') return t('value_unknown');
+    const lower = text.trim().toLowerCase();
+    if (UNKNOWN_VALUES.includes(lower)) return t('value_unknown');
     if (lower === 'n/a') return t('value_na');
 
     // Dynamically translate the word "cluster"
@@ -275,9 +281,9 @@ function formatCacheSpec(value) {
 
 const CACHE_KEYS = ['cpu.l2Cache', 'cpu.l3Cache', 'slc'];
 
-// Current active series
-let currentSeries = 'a-series';
-let isWelcomeState = false; // Will be set to true on load if renderWelcomePage is called
+// The series that's open, or null for the home page. A search doesn't change it,
+// so clearing the search goes back to where you were.
+let currentSeries = null;
 
 // Pre-computed lowercase cache for search performance
 const _lcCache = new Map();
@@ -308,72 +314,75 @@ window.toggleGpuBenchmark = function () {
 
 let _cardVariants = {};
 
-function renderTable(dataRaw, isSearch, fullData) {
+// The chip a card is showing right now (binned variants share one card)
+function shownChip(card) {
+    const active = card.querySelector('.variant-chip.active');
+    return (_cardVariants[card.id] || [])[active ? parseInt(active.dataset.variantIndex) : 0];
+}
+
+const cpuSpecs = chip => (chip.cpu && chip.cpu.specs) || (typeof chip.cpu === 'string' ? chip.cpu : '');
+
+// The line under the chip's name
+function cardSubtitle(chip) {
+    const partNumberOnly = ['MediaTek', 'HiSilicon', 'Unisoc'].includes(chip.manufacturer);
+    return formatValue(chip.partNumber || (!partNumberOnly && chip.codename) || 'N/A');
+}
+
+const compareLink = chip => `compare.html?chip=${encodeURIComponent(chip.name)}`;
+
+function renderQuickSpecs(chip) {
+    // Release and process sit side by side, so they show even when unknown
+    const tiles = [
+        [t('mobile_release'), formatValue(chip.releaseDate || 'unknown')],
+        [t('mobile_process'), formatValue(chip.process || 'unknown')]
+    ];
+    if (!isEmptySpecValue(cpuSpecs(chip))) tiles.push(['CPU', formatCpuSpecs(cpuSpecs(chip)), ' card-quick-spec-cpu']);
+    if (!isEmptySpecValue(chip.gpu)) tiles.push(['GPU', formatGpuSpec(chip.gpu), ' card-quick-spec-cpu']);
+    return tiles.map(([label, value, className = '']) => `
+        <div class="card-quick-spec-row${className}">
+            <span class="card-quick-spec-label">${label}</span>
+            <span class="card-quick-spec-value">${value}</span>
+        </div>`).join('');
+}
+
+// Show chips as cards, with binned variants on their main chip's card. For a search, `matches`
+// says which of the chips to show and how well each one fits (see findChips).
+function renderTable(chips, matches) {
     const container = document.getElementById('soc-table-container');
     _cardVariants = {};
 
-    const variantGroups = {};
-    let renderData;
     // Follow binnedOf up to the top chip in the same series (Kirin 8000S -> 8020; the 8020's own
     // base, the 9010S, lives in another series so the 8020 heads its card). A chip whose base
     // isn't in the series, or that sits in a binnedOf loop, is its own base.
-    const baseResolver = pool => {
-        const sameSeries = (a, b) => a.seriesKey === b.seriesKey;
-        return chip => {
-            const visited = new Set([chip]);
-            let base = chip;
-            while (base.binnedOf) {
-                const parent = pool.find(c => c.name === base.binnedOf && sameSeries(c, base));
-                if (!parent) break;
-                if (visited.has(parent)) return chip;
-                visited.add(parent);
-                base = parent;
-            }
-            return base;
-        };
+    const mainChip = chip => {
+        const visited = new Set([chip]);
+        let base = chip;
+        while (base.binnedOf) {
+            const parent = chips.find(c => c.name === base.binnedOf && c.seriesKey === base.seriesKey);
+            if (!parent) break;
+            if (visited.has(parent)) return chip;
+            visited.add(parent);
+            base = parent;
+        }
+        return base;
     };
-    if (isSearch) {
-        // Group matches under their base chip so binned variants stay reachable
-        const pool = fullData || dataRaw;
-        const baseOf = baseResolver(pool);
-        const seen = new Set();
-        renderData = [];
-        dataRaw.forEach(chip => {
-            const base = baseOf(chip);
-            if (seen.has(base)) return;
-            seen.add(base);
-            renderData.push(base);
-            variantGroups[base.name + '\u0000' + (base.seriesKey || '')] =
-                pool.filter(c => c !== base && baseOf(c) === base);
-        });
+    const families = new Map(); // main chip -> [main chip, ...variants]
+    chips.forEach(chip => { if (mainChip(chip) === chip) families.set(chip, [chip]); });
+    chips.forEach(chip => { if (!families.has(chip)) families.get(mainChip(chip)).push(chip); });
+
+    let cards = [...families.values()].map(family => ({ family, shown: family[0] }));
+    if (matches) {
+        // Best match first, and each card opens on the variant that was searched for
+        const rank = chip => matches.get(chip);
+        cards = cards
+            .map(({ family }) => ({ family, shown: family.filter(c => matches.has(c)).sort((a, b) => rank(a) - rank(b))[0] }))
+            .filter(card => card.shown)
+            .sort((a, b) => rank(a.shown) - rank(b.shown) || b.shown.released - a.shown.released);
     } else {
-        const baseOf = baseResolver(dataRaw);
-        renderData = [];
-        dataRaw.forEach(chip => {
-            const base = baseOf(chip);
-            if (!variantGroups[base.name]) variantGroups[base.name] = [];
-            if (base === chip) renderData.push(chip);
-            else variantGroups[base.name].push(chip);
-        });
+        cards.sort((a, b) => b.shown.released - a.shown.released);
     }
 
-    // Sort the data by releaseDate descending (newest first)
-    renderData.sort((a, b) => {
-        const dateA = a.releaseDate || '';
-        const dateB = b.releaseDate || '';
-
-        const nullish = ['N/A', 'Unknown', ''];
-        const aIsNull = nullish.includes(dateA);
-        const bIsNull = nullish.includes(dateB);
-
-        if (aIsNull && bIsNull) return 0;
-        if (aIsNull) return -1;
-        if (bIsNull) return 1;
-
-        return dateB.localeCompare(dateA);
-    });
-
-    if (renderData.length === 0) {
+    if (cards.length === 0) {
         container.innerHTML = `
             <div style="padding: 40px; text-align: center; color: var(--md-sys-color-on-surface-variant);">
                 <span class="material-icons-round" style="font-size: 48px; opacity: 0.5;">search_off</span>
@@ -383,110 +392,46 @@ function renderTable(dataRaw, isSearch, fullData) {
         return;
     }
 
-    const getBrandLogoHtml = getBrandLogoGlobal;
-    const manufacturer = seriesDataMap[currentSeries].manufacturer;
-
-    let gridHtml = '<div class="chip-grid">';
-
-    renderData.forEach((chip, index) => {
-        const variants = isSearch ? (variantGroups[chip.name + '\u0000' + (chip.seriesKey || '')] || []) : (variantGroups[chip.name] || []);
-        const allChips = [chip, ...variants];
-        const hasVariants = variants.length > 0;
-        _cardVariants[`card-${index}`] = allChips;
-        const fileManufacturer = manufacturer === 'Global' ? chip.manufacturer : manufacturer;
-        const localLogoHtml = getBrandLogoHtml(fileManufacturer);
-
-        let iconHtml = localLogoHtml
-            ? `<div style="display: flex; align-items: center; justify-content: center; width: 100%; height: 100%;">${localLogoHtml.replace('width: 28px;', 'width: 32px;').replace('height: 28px;', 'height: 32px;')}</div>`
-            : `<span class="material-icons-round">memory</span>`;
-
-        const cpuSpec = chip.cpu ? (typeof chip.cpu === 'object' ? chip.cpu.specs : chip.cpu) : null;
-        let quickSpecsHtml = '';
-
-        const specRows = [
-            { label: t('mobile_release') || 'Release', value: chip.releaseDate, isCpu: false, isGpu: false },
-            { label: t('mobile_process') || 'Process', value: chip.process, isCpu: false, isGpu: false },
-            { label: 'CPU', value: cpuSpec, isCpu: true, isGpu: false },
-            { label: 'GPU', value: chip.gpu, isCpu: false, isGpu: true }
-        ];
-
-        let hasSpecs = false;
-        specRows.forEach(row => {
-            if (row.value && row.value !== 'N/A' && row.value !== 'Unknown') {
-                hasSpecs = true;
-                let displayValue;
-                let extraClass = '';
-                if (row.isCpu) {
-                    displayValue = formatCpuSpecs(row.value);
-                    extraClass = ' card-quick-spec-cpu';
-                } else if (row.isGpu) {
-                    displayValue = formatGpuSpec(row.value);
-                    extraClass = ' card-quick-spec-cpu';
-                } else {
-                    displayValue = escapeHtml(row.value);
-                }
-                quickSpecsHtml += `
-                    <div class="card-quick-spec-row${extraClass}">
-                        <span class="card-quick-spec-label">${row.label}</span>
-                        <span class="card-quick-spec-value">${displayValue}</span>
-                    </div>`;
-            }
-        });
-
-        let quickHtmlOut = '';
-        if (hasSpecs) {
-            quickHtmlOut = `<div class="card-quick-specs" id="card-quick-${index}">${quickSpecsHtml}</div>`;
-        }
-
-        let variantSwitcherHtml = '';
-        if (hasVariants) {
-            const variantNames = allChips.map(c => c.name);
-            variantSwitcherHtml = `
+    container.innerHTML = `<div class="chip-grid">${cards.map(({ family, shown }, index) => {
+        _cardVariants[`card-${index}`] = family;
+        const variantSwitcherHtml = family.length < 2 ? '' : `
                 <div class="variant-switcher">
-                    ${variantNames.map((vName, vi) => `
-                        <button class="variant-chip${vi === 0 ? ' active' : ''}"
+                    ${family.map((chip, vi) => `
+                        <button class="variant-chip${chip === shown ? ' active' : ''}"
                                 data-action="switchVariant"
                                 data-card-id="card-${index}"
                                 data-variant-index="${vi}"
-                                title="${escapeHtml(vName)}">
-                            ${escapeHtml(vName)}
+                                title="${escapeHtml(chip.name)}">
+                            ${escapeHtml(chip.name)}
                         </button>
                     `).join('')}
-                </div>
-            `;
-        }
+                </div>`;
 
-        const cardHtml = `
-            <div class="chip-card" id="card-${index}" style="animation: fadeIn 0.4s ease both; animation-delay: ${Math.min(index, 12) * 0.04}s;" data-action="toggleCard" data-index="${index}" data-variants='${JSON.stringify(allChips.map(c => c.name)).replace(/'/g, "&#39;")}'>
+        return `
+            <div class="chip-card" id="card-${index}" style="animation: fadeIn 0.4s ease both; animation-delay: ${Math.min(index, 12) * 0.04}s;" data-action="toggleCard" data-index="${index}">
                 <div class="chip-card-header">
-                    <div class="chip-card-icon">${iconHtml}</div>
+                    <div class="chip-card-icon">${getBrandLogoGlobal(shown.manufacturer, '32px')}</div>
                     <div class="chip-card-title-group">
-                        <div class="chip-card-title" id="card-title-${index}">${escapeHtml(chip.name)}</div>
-                        <div class="chip-card-subtitle tooltip-container tooltip-bottom" style="display: inline-flex; cursor: help;" id="card-subtitle-${index}">
-                            ${escapeHtml(['MediaTek', 'HiSilicon', 'Unisoc'].includes(manufacturer) ? (chip.partNumber || t('value_na')) : (chip.partNumber || chip.codename || t('value_na')))}
+                        <div class="chip-card-title" id="card-title-${index}">${escapeHtml(shown.name)}</div>
+                        <div class="chip-card-subtitle tooltip-container tooltip-bottom" style="display: inline-flex; cursor: help;">
+                            <span class="chip-card-subtitle-text">${cardSubtitle(shown)}</span>
                             <div class="tooltip-content" style="font-weight: 400; text-transform: none;">${t('partNumber_desc')}</div>
                         </div>
                     </div>
-                    <button class="chip-card-compare-btn" data-action="goToCompare" data-chip="${encodeURIComponent(chip.name)}" title="${t('compare_btn') || 'Compare'}">
+                    <a class="chip-card-compare-btn" data-action="followLink" href="${compareLink(shown)}" title="${t('compare_btn')}">
                         <span class="material-icons-round">compare_arrows</span>
-                    </button>
+                    </a>
                 </div>
                 ${variantSwitcherHtml}
-                ${quickHtmlOut}
+                <div class="card-quick-specs" id="card-quick-${index}">${renderQuickSpecs(shown)}</div>
                 <div class="chip-card-action-bar">
-                    <span class="view-specs-text">${t('view_full_specs') || 'View full specs'}</span>
-                    <span class="material-icons-round expand-icon" id="icon-expand-${index}">expand_more</span>
+                    <span class="view-specs-text">${t('view_full_specs')}</span>
+                    <span class="material-icons-round expand-icon">expand_more</span>
                 </div>
                 <div class="chip-card-body" id="card-body-${index}"></div>
             </div>
         `;
-
-        gridHtml += cardHtml;
-    });
-
-    gridHtml += '</div>';
-
-    container.innerHTML = gridHtml;
+    }).join('')}</div>`;
     hydrateDieshotBadges();
 }
 
@@ -494,9 +439,7 @@ function renderTable(dataRaw, isSearch, fullData) {
 function fillCardBody(index) {
     const body = document.getElementById(`card-body-${index}`);
     if (!body || body.dataset.filled) return;
-    const card = document.getElementById(`card-${index}`);
-    const active = card && card.querySelector('.variant-chip.active');
-    const chip = (_cardVariants[`card-${index}`] || [])[active ? parseInt(active.dataset.variantIndex) : 0];
+    const chip = shownChip(document.getElementById(`card-${index}`));
     if (!chip) return;
     body.innerHTML = generateMobileDetails(chip);
     body.dataset.filled = 'true';
@@ -514,53 +457,10 @@ window.switchVariant = function (cardId, variantIndex) {
         btn.classList.toggle('active', i === variantIndex);
     });
 
-    const titleEl = card.querySelector('.chip-card-title');
-    if (titleEl) titleEl.textContent = chip.name;
-
-    const manufacturer = seriesDataMap[currentSeries].manufacturer;
-    const subtitleEl = card.querySelector('.chip-card-subtitle');
-    if (subtitleEl) {
-        const textNode = subtitleEl.childNodes[0];
-        if (textNode) textNode.textContent = ['MediaTek', 'HiSilicon', 'Unisoc'].includes(manufacturer) ? (chip.partNumber || t('value_na')) : (chip.partNumber || chip.codename || t('value_na'));
-    }
-
-    const compareBtn = card.querySelector('.chip-card-compare-btn');
-    if (compareBtn) compareBtn.dataset.chip = encodeURIComponent(chip.name);
-
-    const cpuSpec = chip.cpu ? (typeof chip.cpu === 'object' ? chip.cpu.specs : chip.cpu) : null;
-    let quickSpecsHtml = '';
-    const specRows = [
-        { label: t('mobile_release') || 'Release', value: chip.releaseDate, isCpu: false, isGpu: false },
-        { label: t('mobile_process') || 'Process', value: chip.process, isCpu: false, isGpu: false },
-        { label: 'CPU', value: cpuSpec, isCpu: true, isGpu: false },
-        { label: 'GPU', value: chip.gpu, isCpu: false, isGpu: true }
-    ];
-    let hasSpecs = false;
-    specRows.forEach(row => {
-        if (row.value && row.value !== 'N/A' && row.value !== 'Unknown') {
-            hasSpecs = true;
-            let displayValue;
-            let extraClass = '';
-            if (row.isCpu) {
-                displayValue = formatCpuSpecs(row.value);
-                extraClass = ' card-quick-spec-cpu';
-            } else if (row.isGpu) {
-                displayValue = formatGpuSpec(row.value);
-                extraClass = ' card-quick-spec-cpu';
-            } else {
-                displayValue = escapeHtml(row.value);
-            }
-            quickSpecsHtml += `
-                <div class="card-quick-spec-row${extraClass}">
-                    <span class="card-quick-spec-label">${row.label}</span>
-                    <span class="card-quick-spec-value">${displayValue}</span>
-                </div>`;
-        }
-    });
-    const quickContainer = document.getElementById(`card-quick-${chipIndex}`);
-    if (quickContainer) {
-        quickContainer.innerHTML = hasSpecs ? quickSpecsHtml : '';
-    }
+    card.querySelector('.chip-card-title').textContent = chip.name;
+    card.querySelector('.chip-card-subtitle-text').innerHTML = cardSubtitle(chip);
+    card.querySelector('.chip-card-compare-btn').href = compareLink(chip);
+    document.getElementById(`card-quick-${chipIndex}`).innerHTML = renderQuickSpecs(chip);
 
     const bodyContainer = document.getElementById(`card-body-${chipIndex}`);
     if (bodyContainer) {
@@ -652,7 +552,7 @@ function setDieshotBadge(card, hasShots) {
 async function hydrateDieshotBadges() {
     const { byChip } = await loadDieshots();
     document.querySelectorAll('.chip-card').forEach(card => {
-        const chip = (_cardVariants[card.id] || [])[0];
+        const chip = shownChip(card);
         if (!chip) return;
         setDieshotBadge(card, byChip.has(chip.name) || (chip.binnedOf && byChip.has(chip.binnedOf)));
     });
@@ -717,14 +617,11 @@ function generateMobileDetails(chip) {
     tableStructure.forEach(group => {
         if (group.category === "category_benchmarks") return;
         const hideConn = ['m-series', 'a-series', 'tensor', 'snapdragon-x', 'exynos-5', 'exynos-4', 'exynos-3'];
-        if (group.category === "category_connectivity" && hideConn.includes(currentSeries)) return;
+        if (group.category === "category_connectivity" && hideConn.includes(chip.seriesKey)) return;
 
         const visibleRows = group.rows.filter(row => {
             const val = getNestedValue(chip, row.key);
-            let activeManufacturer = seriesDataMap[currentSeries].manufacturer;
-            if (activeManufacturer === 'Global') activeManufacturer = chip.manufacturer || 'Global';
-
-            const isKirinHidden = (row.key === 'dsp' || row.key === 'codename') && activeManufacturer === 'HiSilicon';
+            const isKirinHidden = (row.key === 'dsp' || row.key === 'codename') && chip.manufacturer === 'HiSilicon';
             // Part number is already in the card header
             return val && val !== '-' && val !== 'N/A' && !duplicateKeys.includes(row.key) && row.key !== 'partNumber' && !isKirinHidden;
         });
@@ -789,12 +686,11 @@ window.toggleNavGroup = function (header) {
 };
 
 // Update breadcrumb text
-// Update breadcrumb text
 function updateBreadcrumb(manufacturer, seriesName) {
     const breadcrumbs = document.querySelector('.breadcrumbs');
     if (breadcrumbs) {
         breadcrumbs.innerHTML = `
-            <a href="#" data-action="renderWelcome" style="text-decoration: none; color: inherit;">${t('home')}</a>
+            <a href="index.html" data-action="openHome" style="text-decoration: none; color: inherit;">${t('home')}</a>
             <span class="material-icons-round separator">chevron_right</span>
             <span>${manufacturer}</span>
             <span class="material-icons-round separator">chevron_right</span>
@@ -1166,21 +1062,25 @@ const seriesDataMap = {
     'tensor': { data: [], manufacturer: 'Google', label: 'Google Tensors' },
     'loongson-3a': { data: [], manufacturer: 'Loongson', label: '3A Series' },
     'unisoc': { data: [], manufacturer: 'Unisoc', label: 'Unisoc' },
-    'xiaomi': { data: [], manufacturer: 'Xiaomi', label: 'Xiaomi' },
-    'global': { data: [], manufacturer: 'Global', label: 'Search Results' }
+    'xiaomi': { data: [], manufacturer: 'Xiaomi', label: 'Xiaomi' }
 };
 
 // Chip data lives in data/<series>.json and is fetched on demand.
 const seriesLoadPromises = {};
 function loadSeries(key) {
     const info = seriesDataMap[key];
-    if (!info || key === 'global' || info.loaded) return Promise.resolve();
+    if (!info || info.loaded) return Promise.resolve();
     if (!seriesLoadPromises[key]) {
         seriesLoadPromises[key] = loadData(key)
             .then(chips => {
-                info.data = chips;
+                // For sorting: a chip without a date goes next to the one above it in the file.
+                // At the top of the file nothing is above it, so unreleased chips come first.
+                let released = 1e6;
+                info.data = chips.map(chip => {
+                    released = compareRules.releaseDate.parse(chip.releaseDate) ?? released;
+                    return { ...chip, manufacturer: info.manufacturer, seriesKey: key, released };
+                });
                 info.loaded = true;
-                if (window._invalidateGlobalSearchCache) window._invalidateGlobalSearchCache();
             })
             .catch(err => {
                 delete seriesLoadPromises[key];
@@ -1193,6 +1093,8 @@ function loadSeries(key) {
 function loadAllSeries() {
     return Promise.all(Object.keys(seriesDataMap).map(loadSeries));
 }
+
+const allChips = () => Object.values(seriesDataMap).flatMap(info => info.data);
 
 // Language Initialization
 function initLang() {
@@ -1674,11 +1576,10 @@ function showChangelogModal() {
 
 // Render Welcome Page
 function renderWelcomePage() {
-    isWelcomeState = true;
+    currentSeries = null;
     const container = document.getElementById('soc-table-container');
-
-    // Clear Active Nav State
-    document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active'));
+    document.title = t('welcome_title');
+    highlightSeries(null);
 
     // Update Breadcrumbs
     const breadcrumbs = document.querySelector('.breadcrumbs');
@@ -1817,45 +1718,100 @@ function renderWelcomePage() {
 
 // Switch series and re-render table
 async function switchSeries(series) {
-    isWelcomeState = false;
     currentSeries = series;
-
-    // Update nav item active state
-    document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active'));
-    const activeItem = document.querySelector(`.nav-item[data-series="${series}"]`);
-    if (activeItem) activeItem.classList.add('active');
-
-    // Clear search input
-    const searchInput = document.getElementById('chip-search');
-    if (searchInput) searchInput.value = '';
-
     const seriesInfo = seriesDataMap[series];
-    if (seriesInfo) {
-        updateBreadcrumb(seriesInfo.manufacturer, seriesInfo.label);
-        try {
-            await loadSeries(series);
-        } catch (e) {
-            console.error(e);
-            if (currentSeries === series) {
-                document.getElementById('soc-table-container').textContent = 'Failed to load chip data. Please try again.';
-            }
-            return;
-        }
-        // The user may have navigated elsewhere while the data was loading
-        if (currentSeries !== series || isWelcomeState) return;
-        renderTable(seriesInfo.data);
+    document.title = `ReptDoc - ${seriesInfo.label}`;
+    highlightSeries(series);
+    updateBreadcrumb(seriesInfo.manufacturer, seriesInfo.label);
+    try {
+        await loadSeries(series);
+    } catch (e) {
+        console.error(e);
+        if (currentSeries === series) showLoadError();
+        return;
+    }
+    // The user may have gone elsewhere or searched while the data was loading
+    if (currentSeries !== series || lastSearch) return;
+    renderTable(seriesInfo.data);
+}
+
+function showLoadError() {
+    document.getElementById('soc-table-container').textContent = 'Failed to load chip data. Please try again.';
+}
+
+// Mark a series in the menu, or none for the home page and search results
+function highlightSeries(series) {
+    document.querySelectorAll('.nav-item').forEach(item => {
+        const active = !!series && item.dataset.series === series;
+        item.classList.toggle('active', active);
+        if (active) item.setAttribute('aria-current', 'page');
+        else item.removeAttribute('aria-current');
+    });
+}
+
+// Every series has its own address (index.html#snapdragon-8), so reloading, going back, sharing a
+// link and opening one in a new tab all work
+function seriesFromAddress() {
+    const key = location.hash.slice(1);
+    return Object.hasOwn(seriesDataMap, key) ? key : null;
+}
+
+// Show what the address says
+function showPage() {
+    scrollToTop();
+    const series = seriesFromAddress();
+    if (series) {
+        revealInMenu(series);
+        switchSeries(series);
+    } else {
+        renderWelcomePage();
     }
 }
 
-// Code extracted to theme.js
+// Go to a series, or to the home page with null
+function openPage(series) {
+    if (series !== seriesFromAddress()) {
+        history.pushState(null, '', series ? `#${series}` : location.pathname + location.search);
+    }
+    clearSearch();
+    showPage();
+}
+
+function scrollToTop() {
+    const scroller = document.querySelector('.content-scroll-area');
+    if (scroller) scroller.scrollTop = 0;
+}
+
+// Open the menu group a series is in, for when it wasn't picked from the menu
+function revealInMenu(series) {
+    const item = document.querySelector(`.nav-item[data-series="${series}"]`);
+    const group = item && item.closest('.nav-group');
+    if (!group || group.classList.contains('expanded')) return;
+    const items = group.querySelector('.nav-group-items');
+    items.style.transition = 'none'; // so its final place is known right away
+    toggleNavGroup(group.querySelector('.nav-group-header'));
+    const menu = item.closest('.nav-menu');
+    const hidden = item.getBoundingClientRect().bottom - menu.getBoundingClientRect().bottom;
+    if (hidden > 0) menu.scrollTop += hidden + 16;
+    items.style.transition = '';
+}
+
+// Ctrl, Cmd and Shift clicks open links in a new tab or window: leave those to the browser
+const opensNewTab = e => e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
 
 // Initialize navigation
 function initNavigation() {
-    document.querySelectorAll('.nav-item[data-series]').forEach(item => {
-        item.addEventListener('click', (e) => {
+    document.querySelectorAll('.nav-item[data-series], .logo-area').forEach(link => {
+        link.addEventListener('click', (e) => {
+            if (opensNewTab(e)) return;
             e.preventDefault();
-            switchSeries(item.getAttribute('data-series'));
+            openPage(link.dataset.series || null);
         });
+    });
+    // Back, forward, or an edited address
+    window.addEventListener('popstate', () => {
+        clearSearch();
+        showPage();
     });
 
     // Nav group header toggle (replaces inline onclick="toggleNavGroup(this)")
@@ -1870,15 +1826,6 @@ function initNavigation() {
             }
         });
     });
-
-    // Make logo click go to welcome page
-    const logoArea = document.querySelector('.logo-area');
-    if (logoArea) {
-        logoArea.style.cursor = 'pointer';
-        logoArea.addEventListener('click', () => {
-            renderWelcomePage();
-        });
-    }
 }
 
 
@@ -1911,13 +1858,9 @@ function initMobileMenu() {
     menuBtn.addEventListener('click', toggleMenu);
     if (overlay) overlay.addEventListener('click', closeMenu);
 
-    // Close sidebar when clicking any nav item (mobile UX)
-    document.querySelectorAll('.nav-item').forEach(item => {
-        item.addEventListener('click', () => {
-            if (window.innerWidth <= 768) {
-                closeMenu();
-            }
-        });
+    // Close sidebar when going anywhere from it (mobile UX)
+    sidebar.addEventListener('click', (e) => {
+        if (e.target.closest('.nav-item, .logo-area')) closeMenu();
     });
 }
 
@@ -1973,122 +1916,137 @@ function maybeEmojiRain(value) {
 }
 
 // Search Logic
+
+// The brand names people may type that aren't in the chip's name
+const BRAND_ALIASES = { Exynos: 'Samsung', HiSilicon: 'Huawei' };
+const squash = text => text.replace(/[^a-z0-9]/g, '');
+
+// Chips that match a (lowercase) search, as a Map of chip -> how well it fits, lower is better
+function findChips(query, filterBy, chips) {
+    const byName = filterBy === 'name' || filterBy === 'all';
+    const texts = chip => {
+        const found = [];
+        if (byName) found.push(chip.name, chip.codename);
+        if (filterBy === 'cpu' || filterBy === 'all') found.push(cpuSpecs(chip));
+        if (filterBy === 'gpu' || filterBy === 'all') found.push(chip.gpu);
+        return found.filter(Boolean).map(getLc);
+    };
+    // Part numbers match from their start or from their digits (SM8750: "sm87" or "8750"), or "m8"
+    // would find every Snapdragon 8
+    const partNumbers = chip => byName ? getLc(chip.partNumber).split(/[\s/,()]+/).filter(Boolean) : [];
+    const has = (chip, part) => texts(chip).some(text => text.includes(part))
+        || partNumbers(chip).some(number => number.startsWith(part) || number.replace(/^[a-z]+/, '').startsWith(part));
+
+    const words = query.split(/\s+/);
+    const isBrand = (chip, word) => byName && word.length > 1
+        && getLc(`${chip.manufacturer} ${BRAND_ALIASES[chip.manufacturer] || ''}`).split(' ').some(name => name.startsWith(word));
+    const squashed = squash(query);
+    // As typed first. If nothing has that: ignoring spaces and dashes ("8gen3"), then word by word ("apple m1")
+    const ways = [
+        chip => has(chip, query),
+        chip => squashed && texts(chip).some(text => squash(text).includes(squashed)),
+        chip => words.every(word => has(chip, word) || isBrand(chip, word))
+    ];
+    let found = [];
+    for (const way of ways) {
+        found = chips.filter(way);
+        if (found.length) break;
+    }
+
+    // 0: that's its name. In the name: 1 as whole words, 2 at the start of a word, 3 inside one. 4: found by something else
+    const rank = chip => {
+        const asked = words.filter(word => !isBrand(chip, word)).join(' ') || query;
+        const name = getLc(chip.name);
+        const names = [name, name.replace(getLc(chip.manufacturer), '').trim(), getLc(chip.codename), ...partNumbers(chip)];
+        if (names.includes(query) || names.includes(asked)) return 0;
+        const at = name.indexOf(asked);
+        if (at === -1) return 4;
+        const letter = char => /[a-z0-9]/.test(char || '');
+        if (letter(name[at - 1])) return 3;
+        return letter(name[at + asked.length]) ? 2 : 1;
+    };
+    return new Map(found.map(chip => [chip, rank(chip)]));
+}
+
+let lastSearch = ''; // what the results on screen are for, empty when there's no search
+let lastResults = '';
+function clearSearch() {
+    lastSearch = '';
+    lastResults = '';
+    document.getElementById('chip-search').value = '';
+}
+
 function initSearch() {
     const searchInput = document.getElementById('chip-search');
+    const searchFilter = document.getElementById('search-filter');
     if (!searchInput) return;
-
-    // Cache for pre-built global data (rebuilt only when series data changes)
-    let _globalDataCache = null;
-    function getGlobalData() {
-        if (_globalDataCache) return _globalDataCache;
-        const result = [];
-        Object.keys(seriesDataMap).forEach(key => {
-            if (key === 'global') return;
-            const info = seriesDataMap[key];
-            info.data.forEach(chip => {
-                result.push({ ...chip, manufacturer: info.manufacturer, seriesKey: key });
-            });
-        });
-        _globalDataCache = result;
-        return result;
-    }
-    // Invalidate global cache if series data ever changes
-    window._invalidateGlobalSearchCache = function () { _globalDataCache = null; };
-
-    let _lastQuery = '';
-    let _lastFilter = '';
-    let _lastResults = null;
-    let _debounceTimer = null;
 
     async function doSearch() {
         const query = searchInput.value.toLowerCase().trim();
         maybeEmojiRain(query);
 
-        if (isWelcomeState) {
-            if (currentSeries !== 'global') {
-                currentSeries = 'global';
-                updateBreadcrumb("ReptDoc", t('search_results'));
-                document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active'));
-            }
-        }
-
+        const filterBy = searchFilter ? searchFilter.value : 'name';
+        const search = query && `${filterBy} ${query}`;
+        if (search === lastSearch) return;
+        lastSearch = search;
         if (!query) {
-            _lastQuery = '';
-            _lastFilter = '';
-            _lastResults = null;
-            if (isWelcomeState) {
-                renderWelcomePage();
-            } else {
-                const seriesInfo = seriesDataMap[currentSeries];
-                if (seriesInfo) renderTable(seriesInfo.data);
-            }
+            clearSearch();
+            showPage();
             return;
         }
 
-        const searchFilter = document.getElementById('search-filter');
-        const filterBy = searchFilter ? searchFilter.value : 'name';
-
-        // Skip re-render if query + filter unchanged
-        if (query === _lastQuery && filterBy === _lastFilter) return;
-
-        if (currentSeries === 'global') {
-            try { await loadAllSeries(); } catch (e) { console.error(e); return; }
-            // Ignore stale results if the query changed while loading
-            if (searchInput.value.toLowerCase().trim() !== query || currentSeries !== 'global') return;
-        }
-
-        const dataToFilter = currentSeries === 'global' ? getGlobalData() : (seriesDataMap[currentSeries]?.data || []);
-
-        const filteredData = dataToFilter.filter(chip => {
-            const nameMatch = chip.name && getLc(chip.name).includes(query);
-            if (filterBy === 'name') return nameMatch || (chip.codename && getLc(chip.codename).includes(query));
-            if (filterBy === 'cpu') {
-                const cpuSpecs = chip.cpu ? (typeof chip.cpu === 'object' ? chip.cpu.specs : chip.cpu) : '';
-                return cpuSpecs && getLc(cpuSpecs).includes(query);
+        // On a series page, that series goes first. If it has no match, or on the home page, search everything.
+        let info = currentSeries && seriesDataMap[currentSeries];
+        let chips, matches;
+        try {
+            if (info) {
+                await loadSeries(currentSeries);
+                chips = info.data;
+                matches = findChips(query, filterBy, chips);
             }
-            if (filterBy === 'gpu') return chip.gpu && getLc(chip.gpu).includes(query);
-            const cpuSpecs = chip.cpu ? (typeof chip.cpu === 'object' ? chip.cpu.specs : chip.cpu) : '';
-            return nameMatch || (chip.codename && getLc(chip.codename).includes(query)) ||
-                (cpuSpecs && getLc(cpuSpecs).includes(query)) ||
-                (chip.gpu && getLc(chip.gpu).includes(query));
-        });
+            if (!info || !matches.size) {
+                await loadAllSeries();
+                info = null;
+                chips = allChips();
+                matches = findChips(query, filterBy, chips);
+            }
+        } catch (e) {
+            console.error(e);
+            if (lastSearch !== search) return;
+            lastSearch = ''; // so the same search can be tried again
+            showLoadError();
+            return;
+        }
+        if (lastSearch !== search) return; // something else was typed or opened while loading
 
-        // Sort by relevance
-        filteredData.sort((a, b) => {
-            const aName = getLc(a.name);
-            const bName = getLc(b.name);
-            if (aName === query) return -1;
-            if (bName === query) return 1;
-            const aStarts = aName.startsWith(query);
-            const bStarts = bName.startsWith(query);
-            if (aStarts && !bStarts) return -1;
-            if (bStarts && !aStarts) return 1;
-            return aName.length - bName.length;
-        });
+        // Same results as before: leave the cards alone, one may be open
+        const results = [!info, ...[...matches].map(([chip, rank]) => `${chip.seriesKey} ${chip.name} ${rank}`)].join('|');
+        if (results === lastResults) return;
+        lastResults = results;
 
-        // Skip re-render if results are identical
-        const resultKey = filteredData.map(c => c.name).join(',');
-        if (_lastResults === resultKey) return;
-
-        _lastQuery = query;
-        _lastFilter = filterBy;
-        _lastResults = resultKey;
-
-        renderTable(filteredData, true, dataToFilter);
+        updateBreadcrumb(info ? info.manufacturer : 'ReptDoc', info ? info.label : t('search_results'));
+        highlightSeries(info ? currentSeries : null);
+        renderTable(chips, matches);
+        scrollToTop();
     }
 
+    let debounceTimer = null;
     searchInput.addEventListener('input', () => {
-        clearTimeout(_debounceTimer);
-        _debounceTimer = setTimeout(doSearch, 100);
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(doSearch, 100);
     });
-
-    const searchFilter = document.getElementById('search-filter');
-    if (searchFilter) {
-        searchFilter.addEventListener('change', () => {
-            _lastQuery = '';
+    searchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && searchInput.value) {
+            searchInput.value = '';
             doSearch();
-        });
-    }
+        }
+        // Put the phone's keyboard away so the results can be seen
+        if (e.key === 'Enter' && window.matchMedia('(pointer: coarse)').matches) searchInput.blur();
+    });
+    if (searchFilter) searchFilter.addEventListener('change', doSearch);
+
+    // Browsers can fill the box back in when you return to the page
+    if (searchInput.value) doSearch();
 }
 
 /* Comparison Logic */
@@ -2119,20 +2077,9 @@ function getBrandLogoGlobal(manufacturer, size) {
 }
 
 
-function goToCompare(chipName) {
-    window.location.href = `compare.html?chip=${encodeURIComponent(chipName)}`;
-}
-
 function initComparison() {
     initCompareSearch(1);
     initCompareSearch(2);
-
-    // Sidebar home link override for compare page
-    const logoLink = document.getElementById('logo-home-link');
-    if (logoLink) logoLink.onclick = (e) => {
-        e.preventDefault();
-        window.location.href = 'index.html';
-    };
 
     // Initialize Share Button
     const shareBtn = document.getElementById('share-comparison');
@@ -2240,18 +2187,7 @@ function initCompareSearch(id) {
     // Prepare flattened data (cached)
     if (!window._allChipsPromise) {
         window._allChipsPromise = loadAllSeries().then(() => {
-            window.allChipsFlat = [];
-            Object.keys(seriesDataMap).forEach(key => {
-                if (key === 'global') return;
-                const info = seriesDataMap[key];
-                const chipsWithMeta = info.data.map(chip => ({
-                    ...chip,
-                    manufacturer: info.manufacturer, // Ensure manufacturer is set
-                    seriesLabel: info.label,
-                    seriesKey: key
-                }));
-                window.allChipsFlat = window.allChipsFlat.concat(chipsWithMeta);
-            });
+            window.allChipsFlat = allChips();
         });
     }
     window._allChipsPromise.catch(err => console.error('Failed to load chip data:', err));
@@ -2397,10 +2333,6 @@ const COMPARE_CATEGORY_ICONS = {
     category_memory: 'sd_card',
     category_arch: 'architecture'
 };
-
-function isEmptySpecValue(v) {
-    return !v || ['-', 'n/a', 'unknown', 'unspecified', 'not specified'].includes(String(v).trim().toLowerCase());
-}
 
 // Comparable numbers for the few specs where "better" is unambiguous.
 // Returns null when a value can't be parsed cleanly, so nothing is highlighted.
@@ -3011,13 +2943,10 @@ document.addEventListener('click', (e) => {
             e.preventDefault();
             window.switchVariant(target.dataset.cardId, parseInt(target.dataset.variantIndex));
             break;
-        case 'goToCompare':
-            e.stopPropagation();
-            goToCompare(decodeURIComponent(target.dataset.chip));
-            break;
-        case 'renderWelcome':
+        case 'openHome':
+            if (opensNewTab(e)) break;
             e.preventDefault();
-            renderWelcomePage();
+            openPage(null);
             break;
         case 'closeSettings':
             document.getElementById('settings-modal').classList.remove('active');
@@ -3108,7 +3037,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (document.getElementById('comparison-container')) {
         initComparison();
     } else {
-        renderWelcomePage();
+        showPage();
         initNavigation();
         initSearch();
         prefetchChipData();
