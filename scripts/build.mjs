@@ -96,8 +96,10 @@ for (const name of await readdir(join(OUT, 'assets/fonts'))) {
 }
 
 // ---- CSS and JS ----
+// The oldest browsers to write code for. Adds the prefixes Safari still needs.
+const target = ['chrome93', 'firefox92', 'safari15'];
 for (const name of ofType('.css')) {
-  const { code } = await transform(linkVersions(await read(name, 'utf8')), { loader: 'css', minify: true });
+  const { code } = await transform(linkVersions(await read(name, 'utf8')), { loader: 'css', minify: true, target });
   addVersion(name, code);
   await write(join(OUT, name), code);
 }
@@ -105,7 +107,7 @@ for (const name of ofType('.css')) {
 const locales = await Promise.all((await readdir(join(ROOT, 'locales'))).sort().map((name) => readJson(`locales/${name}`)));
 const build = { version: hash(JSON.stringify(locales)), en: await readJson('locales/en.json'), data: versioned[DATA_BUNDLE] };
 for (const [name, source] of Object.entries(scripts)) {
-  const { code } = await transform(source, { minify: true, define: { __BUILD__: JSON.stringify(build) } });
+  const { code } = await transform(source, { minify: true, target, define: { __BUILD__: JSON.stringify(build) } });
   addVersion(name, code);
   await write(join(OUT, name), code);
 }

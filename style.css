@@ -978,6 +978,21 @@ body {
     }
 }
 
+/* Browsers without container queries (iOS 15) go by the width of the screen instead */
+@supports not (container-type: inline-size) {
+    @media (max-width: 1100px) {
+        .top-bar .breadcrumbs {
+            display: none;
+        }
+    }
+
+    @media (max-width: 480px) {
+        .lang-theme-btn-label {
+            font-size: 0;
+        }
+    }
+}
+
 /* Mobile Menu Button (Now also used for Desktop Collapse) */
 .mobile-menu-btn {
     display: flex;

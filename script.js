@@ -1779,7 +1779,7 @@ function highlightSeries(series) {
 // link and opening one in a new tab all work
 function seriesFromAddress() {
     const key = location.hash.slice(1);
-    return Object.hasOwn(seriesDataMap, key) ? key : null;
+    return Object.keys(seriesDataMap).includes(key) ? key : null;
 }
 
 // Show what the address says
@@ -2313,7 +2313,7 @@ function initCompareSearch(id) {
     input.addEventListener('input', () => {
         const word = input.value.toLowerCase().trim();
         maybeEmojiRain(word);
-        if (Object.hasOwn(SECRET_WORDS, word)) alert(SECRET_WORDS[word]);
+        if (Object.keys(SECRET_WORDS).includes(word)) alert(SECRET_WORDS[word]);
         search();
     });
     input.addEventListener('focus', search); // coming back to a half-typed name
