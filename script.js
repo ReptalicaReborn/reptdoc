@@ -382,22 +382,27 @@ function renderTable(chips, matches) {
         cards.sort((a, b) => b.shown.released - a.shown.released);
     }
 
+    const heading = `<h1 class="visually-hidden">${matches ? t('search_results') : seriesDataMap[currentSeries].label}</h1>`;
+    const status = document.getElementById('search-status');
+    if (status) status.textContent = !matches ? '' : cards.length ? `${t('search_results')}: ${cards.length}` : t('no_chips_found');
+
     if (cards.length === 0) {
         container.innerHTML = `
+            ${heading}
             <div style="padding: 40px; text-align: center; color: var(--md-sys-color-on-surface-variant);">
-                <span class="material-icons-round" style="font-size: 48px; opacity: 0.5;">search_off</span>
+                <span class="material-icons-round" style="font-size: 48px; opacity: 0.5;" aria-hidden="true" translate="no">search_off</span>
                 <p style="margin-top: 16px; font-size: 16px;">${t('no_chips_found')}</p>
             </div>
         `;
         return;
     }
 
-    container.innerHTML = `<div class="chip-grid">${cards.map(({ family, shown }, index) => {
+    container.innerHTML = `${heading}<div class="chip-grid">${cards.map(({ family, shown }, index) => {
         _cardVariants[`card-${index}`] = family;
         const variantSwitcherHtml = family.length < 2 ? '' : `
                 <div class="variant-switcher">
                     ${family.map((chip, vi) => `
-                        <button class="variant-chip${chip === shown ? ' active' : ''}"
+                        <button class="variant-chip${chip === shown ? ' active' : ''}" aria-pressed="${chip === shown}"
                                 data-action="switchVariant"
                                 data-card-id="card-${index}"
                                 data-variant-index="${vi}"
@@ -412,22 +417,22 @@ function renderTable(chips, matches) {
                 <div class="chip-card-header">
                     <div class="chip-card-icon">${getBrandLogoGlobal(shown.manufacturer, '32px')}</div>
                     <div class="chip-card-title-group">
-                        <div class="chip-card-title" id="card-title-${index}">${escapeHtml(shown.name)}</div>
+                        <h2 class="chip-card-title" id="card-title-${index}">${escapeHtml(shown.name)}</h2>
                         <div class="chip-card-subtitle tooltip-container tooltip-bottom" style="display: inline-flex; cursor: help;">
                             <span class="chip-card-subtitle-text">${cardSubtitle(shown)}</span>
                             <div class="tooltip-content" style="font-weight: 400; text-transform: none;">${t('partNumber_desc')}</div>
                         </div>
                     </div>
-                    <a class="chip-card-compare-btn" data-action="followLink" href="${compareLink(shown)}" title="${t('compare_btn')}">
-                        <span class="material-icons-round">compare_arrows</span>
+                    <a class="chip-card-compare-btn" data-action="followLink" href="${compareLink(shown)}" title="${t('compare_btn')}" aria-describedby="card-title-${index}">
+                        <span class="material-icons-round" aria-hidden="true" translate="no">compare_arrows</span>
                     </a>
                 </div>
                 ${variantSwitcherHtml}
                 <div class="card-quick-specs" id="card-quick-${index}">${renderQuickSpecs(shown)}</div>
-                <div class="chip-card-action-bar">
+                <button type="button" class="chip-card-action-bar" aria-expanded="false" aria-controls="card-body-${index}" aria-describedby="card-title-${index}">
                     <span class="view-specs-text">${t('view_full_specs')}</span>
-                    <span class="material-icons-round expand-icon">expand_more</span>
-                </div>
+                    <span class="material-icons-round expand-icon" aria-hidden="true" translate="no">expand_more</span>
+                </button>
                 <div class="chip-card-body" id="card-body-${index}"></div>
             </div>
         `;
@@ -455,6 +460,7 @@ window.switchVariant = function (cardId, variantIndex) {
 
     card.querySelectorAll('.variant-chip').forEach((btn, i) => {
         btn.classList.toggle('active', i === variantIndex);
+        btn.setAttribute('aria-pressed', i === variantIndex);
     });
 
     card.querySelector('.chip-card-title').textContent = chip.name;
@@ -469,6 +475,36 @@ window.switchVariant = function (cardId, variantIndex) {
         hydrateDieshots();
     }
 };
+
+// ===== Windows (settings, changelog, die shots) =====
+// While one is open the page behind it can't be reached. Escape or a click outside closes it,
+// and the keyboard goes back to what opened it.
+let openWindow = null;
+let windowOpener = null;
+
+function showWindow(element, focusFirst) {
+    if (openWindow !== element) windowOpener = document.activeElement;
+    openWindow = element;
+    void element.offsetWidth; // so the transition also runs the first time
+    element.classList.add('active');
+    element.onclick = (e) => {
+        if (e.target === element) closeWindow();
+    };
+    document.querySelector('.app-container').inert = true;
+    focusFirst.focus();
+}
+
+function closeWindow() {
+    if (!openWindow) return;
+    openWindow.classList.remove('active');
+    openWindow = null;
+    document.querySelector('.app-container').inert = false;
+    if (windowOpener) windowOpener.focus();
+}
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeWindow();
+});
 
 // ===== Die shots =====
 // Images live in assets/dieshots/<id>.webp and are described in data/dieshots.json
@@ -518,7 +554,7 @@ async function hydrateDieshots() {
         }
         slot.style.gridColumn = '1 / -1';
         slot.innerHTML = `
-            <h4 class="dieshot-heading">${escapeHtml(t('dieshot'))}</h4>
+            <h3 class="dieshot-heading">${escapeHtml(t('dieshot'))}</h3>
             <div class="dieshot-thumbs">
                 ${shots.map(shot => `
                     <button type="button" class="dieshot-thumb" data-action="openDieshot" data-shot-id="${escapeHtml(shot.id)}">
@@ -528,7 +564,7 @@ async function hydrateDieshots() {
                         <span class="dieshot-thumb-info">
                             <span class="dieshot-thumb-title">${escapeHtml(shot.title)}</span>
                             ${shot.desc ? `<span class="dieshot-thumb-desc">${escapeHtml(shot.desc)}</span>` : ''}
-                            <span class="dieshot-thumb-hint"><span class="material-icons-round">zoom_in</span>${escapeHtml(t('dieshot_zoom'))}</span>
+                            <span class="dieshot-thumb-hint"><span class="material-icons-round" aria-hidden="true" translate="no">zoom_in</span>${escapeHtml(t('dieshot_zoom'))}</span>
                         </span>
                     </button>`).join('')}
             </div>`;
@@ -545,6 +581,9 @@ function setDieshotBadge(card, hasShots) {
     badge.className = 'material-icons-round dieshot-badge';
     badge.textContent = 'photo_camera';
     badge.title = t('dieshot_available');
+    badge.setAttribute('role', 'img');
+    badge.setAttribute('aria-label', badge.title);
+    badge.translate = false;
     header.insertBefore(badge, header.querySelector('.chip-card-compare-btn'));
 }
 
@@ -559,7 +598,6 @@ async function hydrateDieshotBadges() {
 }
 
 // Lightbox so users can view a die shot without leaving ReptDoc
-let dieshotLastFocus = null;
 async function openDieshot(shotId) {
     const { byId } = await loadDieshots();
     const shot = byId.get(shotId);
@@ -577,10 +615,10 @@ async function openDieshot(shotId) {
     const reserve = shot.width ? ` style="min-width: min(${shot.width}px, 900px, 100%);"` : '';
     const placeholder = shot.width ? ` style="background: #000 url(${dieshotThumbUrl(shot)}) center / contain no-repeat;"` : '';
     box.innerHTML = `
-        <div class="dieshot-lightbox-backdrop" data-action="closeDieshot"></div>
+        <div class="dieshot-lightbox-backdrop" data-action="closeWindow"></div>
         <figure class="dieshot-lightbox-figure"${reserve}>
-            <button type="button" class="dieshot-lightbox-close" data-action="closeDieshot" aria-label="${escapeHtml(t('close'))}">
-                <span class="material-icons-round">close</span>
+            <button type="button" class="dieshot-lightbox-close" data-action="closeWindow" aria-label="${escapeHtml(t('close'))}">
+                <span class="material-icons-round" aria-hidden="true" translate="no">close</span>
             </button>
             <img src="${dieshotUrl(shot)}" alt="${escapeHtml(shot.title)} die shot"${dieshotSize(shot)}${placeholder}>
             <figcaption>
@@ -592,22 +630,8 @@ async function openDieshot(shotId) {
     const image = box.querySelector('figure img');
     image.addEventListener('load', () => { image.style.backgroundImage = 'none'; }, { once: true });
     box.setAttribute('aria-label', `${shot.title} ${t('dieshot')}`);
-    dieshotLastFocus = document.activeElement;
-    // Next frame so the transition runs
-    requestAnimationFrame(() => box.classList.add('active'));
-    box.querySelector('.dieshot-lightbox-close').focus();
+    showWindow(box, box.querySelector('.dieshot-lightbox-close'));
 }
-
-function closeDieshot() {
-    const box = document.getElementById('dieshot-lightbox');
-    if (!box) return;
-    box.classList.remove('active');
-    if (dieshotLastFocus && dieshotLastFocus.focus) dieshotLastFocus.focus();
-}
-
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeDieshot();
-});
 
 function generateMobileDetails(chip) {
     // Filled in by hydrateDieshots() once data/dieshots.json has loaded
@@ -629,7 +653,7 @@ function generateMobileDetails(chip) {
         if (visibleRows.length === 0) return;
 
         html += `<div style="grid-column: 1 / -1; margin-top: 12px; margin-bottom: 4px;">
-            <h4 style="font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--md-sys-color-primary);">${t(group.category)}</h4>
+            <h3 style="font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--md-sys-color-primary);">${t(group.category)}</h3>
         </div>`;
 
         visibleRows.forEach(row => {
@@ -657,25 +681,14 @@ window.toggleCardDetails = function (index) {
     const card = document.getElementById(`card-${index}`);
     if (!card) return;
 
-    const isExpanded = card.classList.contains('expanded');
-
-    // Accordion: Close all other cards in the same grid
-    const container = card.closest('.chip-grid');
-    if (container) {
-        container.querySelectorAll('.chip-card').forEach(otherCard => {
-            if (otherCard !== card) {
-                otherCard.classList.remove('expanded');
-            }
-        });
-    }
-
-    // Toggle current card
-    if (!isExpanded) fillCardBody(index);
-    if (isExpanded) {
-        card.classList.remove('expanded');
-    } else {
-        card.classList.add('expanded');
-    }
+    const open = !card.classList.contains('expanded');
+    if (open) fillCardBody(index);
+    // Only one card is open at a time
+    document.querySelectorAll('.chip-card').forEach(other => {
+        const expanded = other === card && open;
+        other.classList.toggle('expanded', expanded);
+        other.querySelector('.chip-card-action-bar').setAttribute('aria-expanded', expanded);
+    });
 };
 
 // Dropdown Toggle Logic
@@ -691,9 +704,9 @@ function updateBreadcrumb(manufacturer, seriesName) {
     if (breadcrumbs) {
         breadcrumbs.innerHTML = `
             <a href="index.html" data-action="openHome" style="text-decoration: none; color: inherit;">${t('home')}</a>
-            <span class="material-icons-round separator">chevron_right</span>
+            <span class="material-icons-round separator" aria-hidden="true" translate="no">chevron_right</span>
             <span>${manufacturer}</span>
-            <span class="material-icons-round separator">chevron_right</span>
+            <span class="material-icons-round separator" aria-hidden="true" translate="no">chevron_right</span>
             <span class="current">${seriesName}</span>
         `;
     }
@@ -1287,36 +1300,36 @@ function showSettingsModal() {
         <button type="button" class="mode-option${active ? ' active' : ''}" data-mode="${mode}" role="radio" aria-checked="${active}">
             ${mode === 'system' ? `<span class="mode-preview mode-preview-system" aria-hidden="true">${modePreview('dark')}${modePreview('light')}</span>` : modePreview(mode)}
             <span class="mode-option-label">
-                <span class="material-icons-round">${modeIcons[mode]}</span>
+                <span class="material-icons-round" aria-hidden="true" translate="no">${modeIcons[mode]}</span>
                 <span class="mode-option-name">${escapeHtml(t(`${mode}_mode`))}</span>
-                <span class="material-icons-round mode-option-check">check_circle</span>
+                <span class="material-icons-round mode-option-check" aria-hidden="true" translate="no">check_circle</span>
             </span>
         </button>`;
 
     const swatch = ([value, label, background], extraClass) => `
-        <button type="button" class="accent-preset${extraClass || ''}" data-color="${value}" style="background: ${background};" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" aria-pressed="false">
-            <span class="material-icons-round accent-preset-check" aria-hidden="true">check</span>
+        <button type="button" class="accent-preset${extraClass || ''}" data-color="${value}" style="background: ${background};" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" aria-pressed="false" ${isAccentEnabled ? '' : 'disabled'}>
+            <span class="material-icons-round accent-preset-check" aria-hidden="true" translate="no">check</span>
         </button>`;
 
     modal.innerHTML = `
         <div class="modal-content settings-content" role="dialog" aria-modal="true" aria-labelledby="settings-title">
             <div class="modal-header settings-header">
                 <div class="settings-heading">
-                    <span class="material-icons-round settings-heading-icon" aria-hidden="true">tune</span>
+                    <span class="material-icons-round settings-heading-icon" aria-hidden="true" translate="no">tune</span>
                     <div>
                         <h2 id="settings-title">${escapeHtml(t('settings'))}</h2>
                         <p class="settings-subtitle">${escapeHtml(t('lang_theme_btn'))}</p>
                     </div>
                 </div>
-                <button class="btn-icon modal-close-btn" data-action="closeSettings" aria-label="${escapeHtml(t('close'))}">
-                    <span class="material-icons-round">close</span>
+                <button class="btn-icon modal-close-btn" data-action="closeWindow" aria-label="${escapeHtml(t('close'))}">
+                    <span class="material-icons-round" aria-hidden="true" translate="no">close</span>
                 </button>
             </div>
             <div class="modal-body settings-body">
                 ${transDateLabel ? `<div class="settings-banner"><span class="settings-banner-flag" style="background: ${TRANS_FLAG_GRADIENT};"></span>${transDateLabel}</div>` : ''}
 
                 <section class="settings-section">
-                    <h3 class="settings-section-title"><span class="material-icons-round" aria-hidden="true">contrast</span>${escapeHtml(t('theme_title'))}</h3>
+                    <h3 class="settings-section-title"><span class="material-icons-round" aria-hidden="true" translate="no">contrast</span>${escapeHtml(t('theme_title'))}</h3>
                     <div class="mode-picker" role="radiogroup" aria-label="${escapeHtml(t('theme_title'))}">
                         ${modeOption('system', themePref === 'system')}
                         ${modeOption('dark', themePref === 'dark')}
@@ -1327,7 +1340,7 @@ function showSettingsModal() {
                 <section class="settings-section">
                     <div class="settings-section-row">
                         <div>
-                            <h3 class="settings-section-title"><span class="material-icons-round" aria-hidden="true">palette</span>${escapeHtml(t('accent_color'))}</h3>
+                            <h3 class="settings-section-title"><span class="material-icons-round" aria-hidden="true" translate="no">palette</span>${escapeHtml(t('accent_color'))}</h3>
                             <p class="setting-desc">${escapeHtml(t('accent_color_desc'))}</p>
                         </div>
                         <label class="toggle-switch" title="${escapeHtml(t('accent_color'))}">
@@ -1341,7 +1354,7 @@ function showSettingsModal() {
                             <label class="custom-color-picker" title="${escapeHtml(t('accent_custom'))}">
                                 <span id="accent-preview" style="background: ${pickerSwatch};"></span>
                                 <input type="color" id="accent-picker" value="${pickerValue}" ${!isAccentEnabled ? 'disabled' : ''} aria-label="${escapeHtml(t('accent_custom'))}">
-                                <span class="material-icons-round picker-icon" aria-hidden="true">colorize</span>
+                                <span class="material-icons-round picker-icon" aria-hidden="true" translate="no">colorize</span>
                             </label>
                             ${ACCENT_SOLID_PRESETS.map(p => swatch(p)).join('')}
                         </div>
@@ -1353,7 +1366,7 @@ function showSettingsModal() {
                 </section>
 
                 <section class="settings-section">
-                    <h3 class="settings-section-title"><span class="material-icons-round" aria-hidden="true">translate</span>${escapeHtml(t('language'))}</h3>
+                    <h3 class="settings-section-title"><span class="material-icons-round" aria-hidden="true" translate="no">translate</span>${escapeHtml(t('language'))}</h3>
                     <div class="lang-grid" role="radiogroup" aria-label="${escapeHtml(t('language'))}">
                         ${languages.map(([code, native, english]) => `
                             <button type="button" class="lang-option${code === currentLang ? ' active' : ''}" data-lang="${code}" role="radio" aria-checked="${code === currentLang}" lang="${code.replace('_', '-').replace('@informal', '')}">
@@ -1361,7 +1374,7 @@ function showSettingsModal() {
                                     <span class="lang-option-native">${escapeHtml(native)}</span>
                                     <span class="lang-option-english">${escapeHtml(english)}</span>
                                 </span>
-                                <span class="material-icons-round lang-option-check" aria-hidden="true">check_circle</span>
+                                <span class="material-icons-round lang-option-check" aria-hidden="true" translate="no">check_circle</span>
                             </button>`).join('')}
                     </div>
                 </section>
@@ -1369,7 +1382,7 @@ function showSettingsModal() {
         </div>
     `;
 
-    modal.classList.add('active');
+    showWindow(modal, modal.querySelector('.modal-close-btn'));
 
     // Theme mode tiles
     const syncModeTiles = () => {
@@ -1430,6 +1443,7 @@ function showSettingsModal() {
         localStorage.setItem('reptdoc_accent_enabled', enabled);
 
         accentPicker.disabled = !enabled;
+        modal.querySelectorAll('.accent-preset').forEach(btn => { btn.disabled = !enabled; });
         accentPresets.classList.toggle('is-disabled', !enabled);
 
         if (enabled) {
@@ -1497,19 +1511,6 @@ function showSettingsModal() {
     });
 
     markSelectedAccent();
-
-    // Close on overlay click or Escape
-    modal.onclick = (e) => {
-        if (e.target === modal) {
-            modal.classList.remove('active');
-        }
-    };
-    if (!modal.dataset.escBound) {
-        modal.dataset.escBound = 'true';
-        document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && modal.classList.contains('active')) modal.classList.remove('active');
-        });
-    }
 }
 
 function initChangelog() {
@@ -1551,27 +1552,20 @@ function showChangelogModal() {
     changelogHtml += '</div>';
 
     modal.innerHTML = `
-        <div class="modal-content settings-content">
+        <div class="modal-content settings-content" role="dialog" aria-modal="true" aria-labelledby="changelog-title">
             <div class="modal-header">
-                <h2>${t('changelog')}</h2>
-                <button class="btn-icon modal-close-btn" data-action="closeChangelog">
-                    <span class="material-icons-round">close</span>
+                <h2 id="changelog-title">${t('changelog')}</h2>
+                <button class="btn-icon modal-close-btn" data-action="closeWindow" aria-label="${escapeHtml(t('close'))}">
+                    <span class="material-icons-round" aria-hidden="true" translate="no">close</span>
                 </button>
             </div>
-            <div class="modal-body">
+            <div class="modal-body" tabindex="0" role="region" aria-labelledby="changelog-title">
                 ${changelogHtml}
             </div>
         </div>
     `;
 
-    modal.classList.add('active');
-
-    // Close on overlay click
-    modal.onclick = (e) => {
-        if (e.target === modal) {
-            modal.classList.remove('active');
-        }
-    };
+    showWindow(modal, modal.querySelector('.modal-body')); // so the arrow keys scroll it
 }
 
 // Render Welcome Page
@@ -1586,7 +1580,7 @@ function renderWelcomePage() {
     if (breadcrumbs) {
         breadcrumbs.innerHTML = `
             <span>${t('home')}</span>
-            <span class="material-icons-round separator">chevron_right</span>
+            <span class="material-icons-round separator" aria-hidden="true" translate="no">chevron_right</span>
             <span class="current">${t('welcome')}</span>
         `;
     }
@@ -1599,28 +1593,28 @@ function renderWelcomePage() {
             </div>
             
             <div class="welcome-actions" style="display: flex; justify-content: center; gap: 12px; margin-bottom: 32px; flex-wrap: wrap; padding: 0 16px;">
-                <button class="btn-contained" data-action="goToComparePage" style="display: flex; align-items: center; gap: 8px; padding: 10px 24px; min-height: 44px; height: auto; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.2); white-space: normal; text-align: center; justify-content: center; flex: 0 1 auto; max-width: 100%;">
-                    <span class="material-icons-round" style="font-size: 20px; flex-shrink: 0;">compare_arrows</span>
+                <a class="btn-contained" href="compare.html" style="display: flex; align-items: center; gap: 8px; padding: 10px 24px; min-height: 44px; height: auto; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.2); white-space: normal; text-align: center; justify-content: center; flex: 0 1 auto; max-width: 100%;">
+                    <span class="material-icons-round" style="font-size: 20px; flex-shrink: 0;" aria-hidden="true" translate="no">compare_arrows</span>
                     <span style="font-weight: 600;">${t('compare_btn') || 'Compare'}</span>
-                </button>
+                </a>
                 <button class="btn-contained" data-action="openSettings" style="display: flex; align-items: center; gap: 8px; padding: 10px 24px; min-height: 44px; height: auto; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.2); white-space: normal; text-align: center; justify-content: center; flex: 0 1 auto; max-width: 100%;">
                     <div style="display: flex; gap: 2px; flex-shrink: 0;">
-                        <span class="material-icons-round" style="font-size: 20px;">translate</span>
-                        <span class="material-icons-round" style="font-size: 20px;">dark_mode</span>
+                        <span class="material-icons-round" style="font-size: 20px;" aria-hidden="true" translate="no">translate</span>
+                        <span class="material-icons-round" style="font-size: 20px;" aria-hidden="true" translate="no">dark_mode</span>
                     </div>
                     <span style="font-weight: 600;">${t('lang_theme_btn') || 'Language & Theme'}</span>
                 </button>
                 <button class="btn-contained" data-action="openChangelog" style="display: flex; align-items: center; gap: 8px; padding: 10px 24px; min-height: 44px; height: auto; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.2); white-space: normal; text-align: center; justify-content: center; flex: 0 1 auto; max-width: 100%;">
-                    <span class="material-icons-round" style="font-size: 20px; flex-shrink: 0;">history</span>
+                    <span class="material-icons-round" style="font-size: 20px; flex-shrink: 0;" aria-hidden="true" translate="no">history</span>
                     <span style="font-weight: 600;">${t('changelog') || 'Changelog'}</span>
                 </button>
             </div>
 
             <div class="welcome-credits" style="margin: 0 auto 48px; padding: 24px 32px; background: var(--md-sys-color-surface-variant); border: 2px solid var(--md-sys-color-primary); border-radius: 24px; text-align: center; max-width: 800px; box-shadow: 0 16px 40px -8px rgba(0,0,0,0.15);">
-                <h3 style="display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 22px; font-weight: 700; margin-bottom: 12px; color: var(--md-sys-color-on-surface);">
-                    <span class="material-icons-round" style="color: var(--md-sys-color-primary); font-size: 28px;">volunteer_activism</span> 
+                <h2 style="display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 22px; font-weight: 700; margin-bottom: 12px; color: var(--md-sys-color-on-surface);">
+                    <span class="material-icons-round" style="color: var(--md-sys-color-primary); font-size: 28px;" aria-hidden="true" translate="no">volunteer_activism</span> 
                     ${t('translation_credits') || 'Translation credits 💖'}
-                </h3>
+                </h2>
                 <p style="color: var(--md-sys-color-on-surface-variant); margin-bottom: 24px; font-size: 16px;">
                     ${t('translation_desc') || 'Massive thanks to our community translators! Want to help translate ReptDoc into your language?'}
                 </p>
@@ -1650,7 +1644,7 @@ function renderWelcomePage() {
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Tagalog</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">Riley</span>
                     </div>
-                    <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px; cursor: pointer;" data-action="toggleBayerisch">
+                    <button type="button" style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px; height: auto; font: inherit; letter-spacing: inherit;" data-action="toggleBayerisch">
                         ${currentLang === 'de@informal' ?
             `<svg viewBox="0 0 72 72" style="width: 28px; height: 22px; border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" version="1.1" xmlns="http://www.w3.org/2000/svg">
                                 <g id="color"><rect x="5" y="17" width="62" height="38" fill="#fff"/><path transform="translate(6,18)" fill="#61B2E4" d="M 57.81375,0 L 44.5425,0 60,34.2 60,36 47.5425,36 31.27125,0 18,0 34.27125,36 21,36 9,9.45 0,7.155 0,18.9 7.72875,36 21,36 0,30.645 0,18.9 60,34.2 60,22.455 9,9.45 4.72875,0 18,0 60,10.71 60,4.8375 z"/></g>
@@ -1660,7 +1654,7 @@ function renderWelcomePage() {
         }
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">${currentLang === 'de@informal' ? 'Bayerisch' : 'Deutsch'}</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">SnitchPikachu</span>
-                    </div>
+                    </button>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
                         <img src="assets/flags/ro.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Română">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Română</span>
@@ -1689,17 +1683,17 @@ function renderWelcomePage() {
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
                         <img src="assets/flags/bg.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Български">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Български</span>
-                        <span style="color: var(--md-sys-color-on-surface-variant); cursor: pointer; display: flex; align-items: center; gap: 4px; transition: color 0.2s;" class="hoverable-link" data-action="copyText" data-copy="dumbass.cat" data-toast="Discord copied: dumbass.cat">Lyuuu <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.29a.074.074 0 0 1 .077-.01c3.927 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .077.01c.12.098.246.196.373.29a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.874.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.078.078 0 0 0 .031-.055c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.182 0-2.156-1.085-2.156-2.419 0-1.333.956-2.419 2.156-2.419 1.21 0 2.176 1.096 2.156 2.419 0 1.334-.945 2.419-2.156 2.419zm7.974 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.419 0 1.334-.946 2.419-2.157 2.419z"/></svg></span>
+                        <button type="button" style="color: var(--md-sys-color-on-surface-variant); cursor: pointer; display: flex; align-items: center; gap: 4px; transition: color 0.2s; height: auto; padding: 0; background: none; border-radius: 4px; font: inherit; letter-spacing: inherit;" class="hoverable-link" data-action="copyText" data-copy="dumbass.cat" data-toast="Discord copied: dumbass.cat">Lyuuu <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.29a.074.074 0 0 1 .077-.01c3.927 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .077.01c.12.098.246.196.373.29a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.874.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.078.078 0 0 0 .031-.055c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.182 0-2.156-1.085-2.156-2.419 0-1.333.956-2.419 2.156-2.419 1.21 0 2.176 1.096 2.156 2.419 0 1.334-.945 2.419-2.156 2.419zm7.974 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.419 0 1.334-.946 2.419-2.157 2.419z"/></svg></button>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
                         <img src="assets/flags/tr.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Türkçe">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Türkçe</span>
-                        <span style="color: var(--md-sys-color-on-surface-variant); cursor: pointer; display: flex; align-items: center; gap: 4px; transition: color 0.2s;" class="hoverable-link" data-action="copyText" data-copy="emitra" data-toast="Discord copied: emitra">emitra <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.29a.074.074 0 0 1 .077-.01c3.927 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .077.01c.12.098.246.196.373.29a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.874.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .031-.055c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.182 0-2.156-1.085-2.156-2.419 0-1.333.956-2.419 2.156-2.419 1.21 0 2.176 1.096 2.156 2.419 0 1.334-.945 2.419-2.156 2.419zm7.974 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.419 0 1.334-.946 2.419-2.157 2.419z"/></svg></span>
+                        <button type="button" style="color: var(--md-sys-color-on-surface-variant); cursor: pointer; display: flex; align-items: center; gap: 4px; transition: color 0.2s; height: auto; padding: 0; background: none; border-radius: 4px; font: inherit; letter-spacing: inherit;" class="hoverable-link" data-action="copyText" data-copy="emitra" data-toast="Discord copied: emitra">emitra <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.29a.074.074 0 0 1 .077-.01c3.927 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .077.01c.12.098.246.196.373.29a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.874.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .031-.055c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.182 0-2.156-1.085-2.156-2.419 0-1.333.956-2.419 2.156-2.419 1.21 0 2.176 1.096 2.156 2.419 0 1.334-.945 2.419-2.156 2.419zm7.974 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.419 0 1.334-.946 2.419-2.157 2.419z"/></svg></button>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
                         <img src="assets/flags/in.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="മലയാളം">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">മലയാളം</span>
-                        <span style="color: var(--md-sys-color-on-surface-variant); cursor: pointer; display: flex; align-items: center; gap: 4px; transition: color 0.2s;" class="hoverable-link" data-action="copyText" data-copy="daemonxyz" data-toast="Discord copied: daemonxyz">Junkler <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.29a.074.074 0 0 1 .077-.01c3.927 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .077.01c.12.098.246.196.373.29a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.874.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .031-.055c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.182 0-2.156-1.085-2.156-2.419 0-1.333.956-2.419 2.156-2.419 1.21 0 2.176 1.096 2.156 2.419 0 1.334-.945 2.419-2.156 2.419zm7.974 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.419 0 1.334-.946 2.419-2.157 2.419z"/></svg></span>
+                        <button type="button" style="color: var(--md-sys-color-on-surface-variant); cursor: pointer; display: flex; align-items: center; gap: 4px; transition: color 0.2s; height: auto; padding: 0; background: none; border-radius: 4px; font: inherit; letter-spacing: inherit;" class="hoverable-link" data-action="copyText" data-copy="daemonxyz" data-toast="Discord copied: daemonxyz">Junkler <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.29a.074.074 0 0 1 .077-.01c3.927 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .077.01c.12.098.246.196.373.29a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.874.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .031-.055c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.182 0-2.156-1.085-2.156-2.419 0-1.333.956-2.419 2.156-2.419 1.21 0 2.176 1.096 2.156 2.419 0 1.334-.945 2.419-2.156 2.419zm7.974 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.419 0 1.334-.946 2.419-2.157 2.419z"/></svg></button>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
                         <img src="assets/flags/pl.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Polski">
@@ -1707,10 +1701,10 @@ function renderWelcomePage() {
                         <span style="color: var(--md-sys-color-on-surface-variant);">abys</span>
                     </div>
                 </div>
-                <button class="btn-contained" data-action="openExternal" data-url="https://hosted.weblate.org/projects/reptdoc/" style="margin: 0 auto; display: inline-flex; align-items: center; gap: 8px; font-size: 15px; padding: 10px 24px; border-radius: 999px;">
+                <a class="btn-contained" href="https://hosted.weblate.org/projects/reptdoc/" target="_blank" rel="noopener" style="margin: 0 auto; display: inline-flex; align-items: center; gap: 8px; font-size: 15px; padding: 10px 24px; border-radius: 999px;">
                     ${t('translation_join') || 'Join us on Weblate'}
-                    <span class="material-icons-round" style="font-size: 18px;">open_in_new</span>
-                </button>
+                    <span class="material-icons-round" style="font-size: 18px;" aria-hidden="true" translate="no">open_in_new</span>
+                </a>
             </div>
         </div>
     `;
@@ -1837,23 +1831,36 @@ function initMobileMenu() {
 
     if (!menuBtn || !sidebar) return;
 
+    const isPhone = () => window.innerWidth <= 768;
+    const isOpen = () => isPhone() ? sidebar.classList.contains('open') : !sidebar.classList.contains('collapsed');
+    const syncButton = () => menuBtn.setAttribute('aria-expanded', isOpen());
+
     function toggleMenu() {
-        if (window.innerWidth <= 768) {
+        if (isPhone()) {
             // Mobile behavior: toggle 'open' class to slide in
             sidebar.classList.toggle('open');
             if (overlay) overlay.classList.toggle('active');
+            if (isOpen()) sidebar.querySelector('.nav-menu a, .nav-menu [tabindex]').focus();
         } else {
             // Desktop behavior: toggle 'collapsed' class to hide sidebar
             sidebar.classList.toggle('collapsed');
         }
+        syncButton();
     }
 
     function closeMenu() {
-        if (window.innerWidth <= 768) {
-            sidebar.classList.remove('open');
-            if (overlay) overlay.classList.remove('active');
-        }
+        if (!isPhone() || !isOpen()) return;
+        if (sidebar.contains(document.activeElement)) menuBtn.focus();
+        sidebar.classList.remove('open');
+        if (overlay) overlay.classList.remove('active');
+        syncButton();
     }
+
+    syncButton();
+    window.addEventListener('resize', syncButton);
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeMenu();
+    });
 
     menuBtn.addEventListener('click', toggleMenu);
     if (overlay) overlay.addEventListener('click', closeMenu);
@@ -1974,6 +1981,7 @@ function clearSearch() {
     lastSearch = '';
     lastResults = '';
     document.getElementById('chip-search').value = '';
+    document.getElementById('search-status').textContent = '';
 }
 
 function initSearch() {
@@ -2056,7 +2064,7 @@ window.allChipsFlat = null; // Prepare variable
 // Global helper for logos using high-fidelity brand icons
 function getBrandLogoGlobal(manufacturer, size) {
     const iconSize = size || "28px";
-    if (!manufacturer) return `<span class="material-icons-round" style="font-size: ${iconSize}; color: var(--md-sys-color-primary);">memory</span>`;
+    if (!manufacturer) return `<span class="material-icons-round" style="font-size: ${iconSize}; color: var(--md-sys-color-primary);" aria-hidden="true" translate="no">memory</span>`;
 
     const m = manufacturer.toLowerCase().trim();
     const imgStyle = `width: ${iconSize}; height: ${iconSize}; object-fit: contain;`;
@@ -2073,7 +2081,7 @@ function getBrandLogoGlobal(manufacturer, size) {
         'hisilicon': `<img src="assets/logos/huawei.svg" alt="HiSilicon" style="${imgStyle}">`
     };
 
-    return logos[m] || `<span class="material-icons-round" style="font-size: ${iconSize}; color: var(--md-sys-color-primary);">memory</span>`;
+    return logos[m] || `<span class="material-icons-round" style="font-size: ${iconSize}; color: var(--md-sys-color-primary);" aria-hidden="true" translate="no">memory</span>`;
 }
 
 
@@ -2413,7 +2421,7 @@ function renderCompareCell(slot, key, value, winner, extra) {
 }
 
 function renderWinTag(text, extra) {
-    return `<span class="cmp-win-tag"><span class="material-icons-round">check</span>${text}${extra ? ` · ${extra}` : ''}</span>`;
+    return `<span class="cmp-win-tag"><span class="material-icons-round" aria-hidden="true" translate="no">check</span>${text}${extra ? ` · ${extra}` : ''}</span>`;
 }
 
 // "+586%" for how much bigger the winner is
@@ -2468,7 +2476,7 @@ function renderTotalCacheRow(chip1, chip2) {
 function renderCompareHeadChip(slot, chip) {
     if (!chip) {
         return `<button class="cmp-head-chip cmp-slot-${slot} is-placeholder" data-action="focusCompareSearch" data-slot="${slot}">
-            <span class="material-icons-round">add</span>
+            <span class="material-icons-round" aria-hidden="true" translate="no">add</span>
             <span class="cmp-head-name">${t('select_soc')}</span>
         </button>`;
     }
@@ -2480,7 +2488,7 @@ function renderCompareHeadChip(slot, chip) {
                 ${chip.partNumber || chip.codename ? `<span class="cmp-head-sub">${escapeHtml(chip.partNumber || chip.codename)}</span>` : ''}
             </span>
             <button class="cmp-head-remove" data-action="clearChip" data-slot="${slot}" title="${t('remove')}" aria-label="${t('remove')} ${escapeHtml(chip.name)}">
-                <span class="material-icons-round">close</span>
+                <span class="material-icons-round" aria-hidden="true" translate="no">close</span>
             </button>
         </div>`;
 }
@@ -2714,7 +2722,7 @@ function updateComparisonTable() {
         const icon = COMPARE_CATEGORY_ICONS[group.category] || 'tune';
         groupsHtml += `
             <section class="cmp-group${allSame && bothSelected ? ' is-same' : ''}">
-                <h3 class="cmp-group-title"><span class="cmp-group-icon"><span class="material-icons-round">${icon}</span></span>${t(group.category)}</h3>
+                <h2 class="cmp-group-title"><span class="cmp-group-icon"><span class="material-icons-round" aria-hidden="true" translate="no">${icon}</span></span>${t(group.category)}</h2>
                 ${rowsHtml}
             </section>`;
     });
@@ -2791,7 +2799,7 @@ function renderBenchmarkComparison(chip1, chip2) {
         const cpuDesc = showGb7 ? t('geekbench7_desc') : t('geekbench_desc');
         const toggleCpuHtml = canToggleCpu ?
             `<button class="btn-text tooltip" data-action="toggleCpuBenchmark" style="display: inline-flex !important; align-items: center; justify-content: center; padding: 4px 8px; font-size: 13px; align-self: flex-start;">
-                 <span class="material-icons-round" style="font-size: 16px; margin-right: 4px;">swap_horiz</span>
+                 <span class="material-icons-round" style="font-size: 16px; margin-right: 4px;" aria-hidden="true" translate="no">swap_horiz</span>
                  ${showGb7 ? t('switch_to_geekbench6') : t('switch_to_geekbench7')}
              </button>` : '';
 
@@ -2799,19 +2807,19 @@ function renderBenchmarkComparison(chip1, chip2) {
         <div class="benchmark-section">
             <div class="benchmark-header" style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px;">
                 <div style="display: flex; align-items: center;">
-                    <span class="material-icons-round" style="color: var(--md-sys-color-primary); margin-right: 8px;">speed</span>
-                    <h3>${cpuTitle}</h3>
+                    <span class="material-icons-round" style="color: var(--md-sys-color-primary); margin-right: 8px;" aria-hidden="true" translate="no">speed</span>
+                    <h2>${cpuTitle}</h2>
                 </div>
                 ${toggleCpuHtml}
             </div>
             <p class="benchmark-desc">${cpuDesc}</p>
             <div class="benchmark-grid">
                 <div class="benchmark-column">
-                    <h4>${t('single_core')}</h4>
+                    <h3>${t('single_core')}</h3>
                     ${renderBenchmarkBar(name1, cpuSingle1, name2, cpuSingle2)}
                 </div>
                 <div class="benchmark-column">
-                    <h4>${t('multi_core')}</h4>
+                    <h3>${t('multi_core')}</h3>
                     ${renderBenchmarkBar(name1, cpuMulti1, name2, cpuMulti2)}
                 </div>
             </div>
@@ -2827,7 +2835,7 @@ function renderBenchmarkComparison(chip1, chip2) {
         const toggleLabel = showSteelNomad ? t('switch_to_wildlife') : t('switch_to_steel');
         const toggleHtml = canToggleGpu ?
             `<button class="btn-text tooltip" data-action="toggleGpuBenchmark" style="display: inline-flex !important; align-items: center; justify-content: center; padding: 4px 8px; font-size: 13px; align-self: flex-start;">
-                 <span class="material-icons-round" style="font-size: 16px; margin-right: 4px;">swap_horiz</span>
+                 <span class="material-icons-round" style="font-size: 16px; margin-right: 4px;" aria-hidden="true" translate="no">swap_horiz</span>
                  ${toggleLabel}
              </button>` : '';
 
@@ -2837,15 +2845,15 @@ function renderBenchmarkComparison(chip1, chip2) {
         <div class="benchmark-section">
             <div class="benchmark-header" style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px;">
                 <div style="display: flex; align-items: center;">
-                    <span class="material-icons-round" style="color: var(--md-sys-color-primary); margin-right: 8px;">videogame_asset</span>
-                    <h3>${curGpuTitle}</h3>
+                    <span class="material-icons-round" style="color: var(--md-sys-color-primary); margin-right: 8px;" aria-hidden="true" translate="no">videogame_asset</span>
+                    <h2>${curGpuTitle}</h2>
                 </div>
                 ${toggleHtml}
             </div>
             <p class="benchmark-desc">${t('wildlife_desc')}</p>
             <div class="benchmark-grid single">
                 <div class="benchmark-column">
-                    <h4>${t('graphics_score')}</h4>
+                    <h3>${t('graphics_score')}</h3>
                     ${renderBenchmarkBar(name1, activeGpu1, name2, activeGpu2)}
                 </div>
             </div>
@@ -2905,7 +2913,7 @@ function showToast(message) {
         toast.id = 'toast-notification';
         toast.className = 'toast-container';
         toast.innerHTML = `
-            <span class="material-icons-round toast-icon">check_circle</span>
+            <span class="material-icons-round toast-icon" aria-hidden="true" translate="no">check_circle</span>
             <span class="toast-message"></span>
         `;
         document.body.appendChild(toast);
@@ -2919,6 +2927,13 @@ function showToast(message) {
     }, 3000);
 }
 
+// Dragging across text to copy it ends in a click too. That isn't meant to open or close a card.
+let pressedAt = [0, 0];
+document.addEventListener('pointerdown', (e) => { pressedAt = [e.clientX, e.clientY]; });
+const selectedText = click => click.detail > 0 // 0 is the keyboard
+    && Math.hypot(click.clientX - pressedAt[0], click.clientY - pressedAt[1]) > 5
+    && !window.getSelection().isCollapsed;
+
 // ===== SECURITY PATCH: Event Delegation (replaces all inline onclick handlers) =====
 document.addEventListener('click', (e) => {
     const target = e.target.closest('[data-action]');
@@ -2931,11 +2946,12 @@ document.addEventListener('click', (e) => {
             e.stopPropagation();
             openDieshot(target.dataset.shotId);
             break;
-        case 'closeDieshot':
-            closeDieshot();
+        case 'closeWindow':
+            closeWindow();
             break;
         case 'toggleCard':
             e.stopPropagation();
+            if (selectedText(e)) break;
             toggleCardDetails(parseInt(target.dataset.index));
             break;
         case 'switchVariant':
@@ -2948,17 +2964,8 @@ document.addEventListener('click', (e) => {
             e.preventDefault();
             openPage(null);
             break;
-        case 'closeSettings':
-            document.getElementById('settings-modal').classList.remove('active');
-            break;
         case 'toggleTheme':
             window.toggleTheme(target);
-            break;
-        case 'closeChangelog':
-            document.getElementById('changelog-modal').classList.remove('active');
-            break;
-        case 'goToComparePage':
-            window.location.href = 'compare.html';
             break;
         case 'openSettings':
             showSettingsModal();
@@ -2972,9 +2979,6 @@ document.addEventListener('click', (e) => {
         case 'copyText':
             navigator.clipboard.writeText(target.dataset.copy);
             showToast(target.dataset.toast);
-            break;
-        case 'openExternal':
-            window.open(target.dataset.url, '_blank');
             break;
         case 'selectChip':
             selectChip(parseInt(target.dataset.slot), parseInt(target.dataset.index));

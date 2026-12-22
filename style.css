@@ -568,6 +568,23 @@ html, body {
     max-width: 100vw;
 }
 
+/* Where the keyboard is. Text fields draw their own ring around the whole box. */
+:focus-visible {
+    outline: 2px solid var(--md-sys-color-primary);
+    outline-offset: 2px;
+}
+
+/* For screen readers only */
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
 body {
     font-family: var(--font-family-base);
     background-color: var(--md-sys-color-background);
@@ -608,13 +625,14 @@ body {
 
     margin-right: 0;
     z-index: 100;
-    transition: margin-left 0.3s cubic-bezier(0.2, 0.0, 0, 1.0), transform 0.3s cubic-bezier(0.2, 0.0, 0, 1.0);
+    transition: margin-left 0.3s cubic-bezier(0.2, 0.0, 0, 1.0), transform 0.3s cubic-bezier(0.2, 0.0, 0, 1.0), visibility 0.3s;
     /* Emphasized easing */
 }
 
 /* Desktop Collapse State */
 @media (min-width: 769px) {
     .sidebar.collapsed {
+        visibility: hidden;
         margin-left: calc(-1 * var(--sidebar-width));
         /* Hides the sidebar by dragging it off canvas left, 
            allowing the flex layout to expand .main-content naturally */
@@ -741,8 +759,14 @@ body {
 
 .nav-group-items-inner {
     overflow: hidden;
+    visibility: hidden;
+    transition: visibility 0.4s;
     display: flex;
     flex-direction: column;
+}
+
+.nav-group.expanded .nav-group-items-inner {
+    visibility: inherit; /* not "visible": that would show through a closed menu */
 }
 
 /* Top Level Items (Unisoc, Xiaomi, Tensor) */
@@ -798,6 +822,12 @@ body {
 
 .nav-item:active::after {
     opacity: 0.12;
+}
+
+/* The menu clips anything outside its items */
+.nav-item:focus-visible,
+.nav-group-header:focus-visible {
+    outline-offset: -2px;
 }
 
 /* Active State */
@@ -1000,7 +1030,6 @@ body {
     font-family: inherit;
     font-size: 13px;
     font-weight: 600;
-    outline: none;
     cursor: pointer;
     appearance: none;
     -webkit-appearance: none;
@@ -1016,8 +1045,9 @@ body {
     background-color: var(--md-sys-color-surface-container-highest);
 }
 
-.search-filter-select:focus {
-    outline: none;
+.search-filter-select:focus-visible {
+    outline: 2px solid var(--md-sys-color-primary);
+    outline-offset: -2px;
 }
 
 .search-filter-group .search-box {
@@ -1038,8 +1068,9 @@ body.light-mode .search-filter-select:hover {
     background-color: color-mix(in srgb, var(--md-sys-color-primary) 5%, #F8F9FA);
 }
 
-/* Buttons */
-button {
+/* Buttons, and links that look like one */
+button,
+:where(a.btn-contained) {
     border: none;
     cursor: pointer;
     font-family: inherit;
@@ -1055,8 +1086,14 @@ button {
     letter-spacing: 0.1px;
 }
 
-button:active {
+button:active,
+a.btn-contained:active {
     transform: scale(0.96);
+}
+
+a.btn-contained {
+    line-height: normal;
+    text-decoration: none;
 }
 
 /* Text Button */
@@ -1431,6 +1468,8 @@ button:active {
     align-items: center;
     justify-content: center;
     gap: 8px;
+    height: auto;
+    font: inherit;
     padding: 16px 28px;
     background-color: color-mix(in srgb, var(--md-sys-color-surface-container) 80%, transparent);
     border-top: 1px solid var(--md-sys-color-outline-variant);
@@ -1441,6 +1480,11 @@ button:active {
 
 .chip-card:hover .chip-card-action-bar {
     background-color: var(--md-sys-color-surface-container-highest);
+}
+
+/* The whole card already shrinks when pressed */
+.chip-card-action-bar:active {
+    transform: none;
 }
 
 .chip-card-compare-bar {
@@ -1526,6 +1570,7 @@ button:active {
     padding: 0 var(--spacing-l);
     max-height: 0;
     overflow: hidden;
+    visibility: hidden;
     opacity: 0;
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -1548,6 +1593,7 @@ button:active {
 
 .chip-card.expanded .chip-card-body {
     max-height: 2000px;
+    visibility: visible;
     opacity: 1;
     padding: var(--spacing-l);
     border-top: 1px solid var(--md-sys-color-outline-variant);
@@ -2410,7 +2456,7 @@ body.light-mode .cpu-cluster:hover {
     align-items: center;
 }
 
-.benchmark-header h3 {
+.benchmark-header h2 {
     margin: 0;
     font-size: 18px;
     color: var(--md-sys-color-on-surface);
@@ -2432,7 +2478,7 @@ body.light-mode .cpu-cluster:hover {
     grid-template-columns: 1fr;
 }
 
-.benchmark-column h4 {
+.benchmark-column h3 {
     font-size: 14px;
     margin-bottom: 12px;
     color: var(--md-sys-color-primary);
@@ -2726,12 +2772,15 @@ body.light-mode .cpu-cluster:hover {
         border-radius: 0 var(--shape-corner-l) var(--shape-corner-l) 0;
         background-color: var(--md-sys-color-surface-container-low);
         transform: translateX(-105%);
+        visibility: hidden;
         box-shadow: 4px 0 24px rgba(0, 0, 0, 0.3);
         margin: 0;
     }
 
     .sidebar.open {
         transform: translateX(0);
+        visibility: visible;
+        transition: transform 0.3s cubic-bezier(0.2, 0.0, 0, 1.0), visibility 0s;
     }
 
     .mobile-menu-btn {
@@ -2992,6 +3041,7 @@ body.light-mode .cpu-cluster:hover {
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
+    transition: opacity var(--motion-duration-medium) var(--motion-easing-standard);
 }
 
 .modal-content {
@@ -3047,6 +3097,10 @@ body.light-mode .cpu-cluster:hover {
     padding: var(--spacing-l);
     overflow-y: auto;
     flex: 1;
+}
+
+.modal-body:focus-visible {
+    outline-offset: -4px;
 }
 
 /* Settings Modal Specific */
@@ -4017,6 +4071,7 @@ body.light-mode .custom-color-picker.selected {
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
+    transition: opacity var(--motion-duration-medium) var(--motion-easing-standard);
 }
 
 .dieshot-lightbox-backdrop {
@@ -4085,6 +4140,7 @@ body.light-mode .custom-color-picker.selected {
     background: rgba(0, 0, 0, 0.55);
     color: #fff;
     cursor: pointer;
+    transition: background-color 0.2s; /* "all" would keep it hidden, and unfocusable, for a moment */
 }
 
 .dieshot-lightbox-close:hover {
@@ -4433,12 +4489,12 @@ body.light-mode .welcome-card:hover {
     padding: 20px !important;
 }
 
-.welcome-credits h3 {
+.welcome-credits h2 {
     font-size: 1.1rem !important;
     font-weight: 600 !important;
 }
 
-.welcome-credits > div > div {
+.welcome-credits > div > * {
     background: var(--ui-tile-bg) !important;
     border: 1px solid var(--ui-tile-border) !important;
     border-radius: var(--ui-radius-tile) !important;
@@ -4882,17 +4938,17 @@ body.light-mode .quick-pick:hover {
 }
 
 /* ---------- Welcome: Compare stays the main button, the rest go tonal ---------- */
-.welcome-actions .btn-contained:not([data-action="goToComparePage"]) {
+.welcome-actions .btn-contained:not([href]) {
     background: var(--ui-tile-bg) !important;
     border: 1px solid var(--ui-section-border) !important;
     color: var(--md-sys-color-on-surface) !important;
 }
 
-.welcome-actions .btn-contained:not([data-action="goToComparePage"]) .material-icons-round {
+.welcome-actions .btn-contained:not([href]) .material-icons-round {
     color: var(--md-sys-color-primary);
 }
 
-.welcome-actions .btn-contained:not([data-action="goToComparePage"]):hover {
+.welcome-actions .btn-contained:not([href]):hover {
     background: var(--ui-selected-bg) !important;
     border-color: var(--md-sys-color-primary) !important;
 }

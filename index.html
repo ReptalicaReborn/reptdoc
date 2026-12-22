@@ -38,7 +38,7 @@
                 <div class="nav-group expanded">
                     <div class="nav-group-header" role="button" tabindex="0" aria-expanded="true">
                         <h3>Apple Silicon</h3>
-                        <span class="material-icons-round expand-icon">expand_more</span>
+                        <span class="material-icons-round expand-icon" aria-hidden="true" translate="no">expand_more</span>
                     </div>
                     <div class="nav-group-items">
                         <div class="nav-group-items-inner">
@@ -51,7 +51,7 @@
                 <div class="nav-group">
                     <div class="nav-group-header" role="button" tabindex="0" aria-expanded="false">
                         <h3>Qualcomm</h3>
-                        <span class="material-icons-round expand-icon">expand_more</span>
+                        <span class="material-icons-round expand-icon" aria-hidden="true" translate="no">expand_more</span>
                     </div>
                     <div class="nav-group-items">
                         <div class="nav-group-items-inner">
@@ -68,7 +68,7 @@
                 <div class="nav-group">
                     <div class="nav-group-header" role="button" tabindex="0" aria-expanded="false">
                         <h3>MediaTek</h3>
-                        <span class="material-icons-round expand-icon">expand_more</span>
+                        <span class="material-icons-round expand-icon" aria-hidden="true" translate="no">expand_more</span>
                     </div>
                     <div class="nav-group-items">
                         <div class="nav-group-items-inner">
@@ -90,7 +90,7 @@
                 <div class="nav-group">
                     <div class="nav-group-header" role="button" tabindex="0" aria-expanded="false">
                         <h3>HiSilicon</h3>
-                        <span class="material-icons-round expand-icon">expand_more</span>
+                        <span class="material-icons-round expand-icon" aria-hidden="true" translate="no">expand_more</span>
                     </div>
                     <div class="nav-group-items">
                         <div class="nav-group-items-inner">
@@ -107,7 +107,7 @@
                 <div class="nav-group">
                     <div class="nav-group-header" role="button" tabindex="0" aria-expanded="false">
                         <h3>Exynos</h3>
-                        <span class="material-icons-round expand-icon">expand_more</span>
+                        <span class="material-icons-round expand-icon" aria-hidden="true" translate="no">expand_more</span>
                     </div>
                     <div class="nav-group-items">
                         <div class="nav-group-items-inner">
@@ -141,7 +141,7 @@
             <header class="top-bar">
                 <div style="display: flex; align-items: center; gap: 12px;">
                     <button class="btn-icon mobile-menu-btn" id="menu-toggle" aria-label="Toggle menu">
-                        <span class="material-icons-round">menu</span>
+                        <span class="material-icons-round" aria-hidden="true" translate="no">menu</span>
                     </button>
                     <div class="breadcrumbs"></div>
                 </div>
@@ -154,7 +154,7 @@
                             <option value="gpu">GPU</option>
                         </select>
                         <div class="search-box">
-                            <span class="material-icons-round search-icon">search</span>
+                            <span class="material-icons-round search-icon" aria-hidden="true" translate="no">search</span>
                             <input type="text" id="chip-search" aria-label="Search chips" placeholder="Search chips...">
                         </div>
                     </div>
@@ -162,6 +162,7 @@
             </header>
 
             <div class="content-scroll-area">
+                <div class="visually-hidden" id="search-status" role="status"></div>
                 <div class="table-container" id="soc-table-container">
                     <!-- Javascript will render the table here -->
                 </div>
