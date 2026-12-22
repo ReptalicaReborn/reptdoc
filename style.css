@@ -408,7 +408,7 @@ body.light-mode .result-item {
     border-bottom-color: rgba(0, 0, 0, 0.05);
 }
 
-body.light-mode .result-item:hover {
+body.light-mode .result-item:hover:not([aria-selected="true"]) {
     background-color: rgba(0, 0, 0, 0.03);
 }
 
@@ -2001,7 +2001,8 @@ body.light-mode .cpu-cluster:hover {
     border-bottom: none;
 }
 
-.result-item:hover {
+.result-item:hover,
+.result-item[aria-selected="true"] {
     background-color: color-mix(in srgb, var(--md-sys-color-primary) 15%, transparent);
     padding-left: 24px;
 }

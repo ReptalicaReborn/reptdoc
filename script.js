@@ -2097,29 +2097,41 @@ function initComparison() {
         });
     }
 
-    // Auto-select chips from URL params
+    // The chips named in the link
     const params = new URLSearchParams(window.location.search);
-    const preselect1 = params.get('chip1') || params.get('chip');
-    const preselect2 = params.get('chip2');
+    loadCompareChips().then(() => {
+        [params.get('chip1') || params.get('chip'), params.get('chip2')].forEach((name, i) => {
+            const index = findChipIndex(name);
+            if (index !== -1) selectChip(i + 1, index, false);
+        });
+    }).catch(showCompareError);
+}
 
-    const waitForDataAndSelect = (slot, chipName) => {
-        if (!chipName) return;
-        const checkData = () => {
-            if (window.allChipsFlat && window.allChipsFlat.length > 0) {
-                const name = decodeURIComponent(chipName).toLowerCase();
-                const chipIndex = window.allChipsFlat.findIndex(c => c.name.toLowerCase() === name);
-                if (chipIndex !== -1) {
-                    selectChip(slot, chipIndex, false);
-                }
-            } else {
-                setTimeout(checkData, 50);
-            }
-        };
-        checkData();
-    };
+let compareChipsPromise = null;
+function loadCompareChips() {
+    if (!compareChipsPromise) {
+        compareChipsPromise = loadAllSeries()
+            .then(() => { window.allChipsFlat = allChips(); })
+            .catch(err => {
+                compareChipsPromise = null; // retried on the next search
+                throw err;
+            });
+    }
+    return compareChipsPromise;
+}
 
-    waitForDataAndSelect(1, preselect1);
-    waitForDataAndSelect(2, preselect2);
+function showCompareError(err) {
+    console.error(err);
+    document.getElementById('comparison-table-wrapper').textContent = 'Failed to load chip data. Please try again.';
+}
+
+// Links may have been encoded twice on their way here ("A19%2520Pro")
+function findChipIndex(name) {
+    const names = [name || ''];
+    try {
+        names.push(decodeURIComponent(names[0]));
+    } catch { } // a stray "%"
+    return window.allChipsFlat.findIndex(chip => names.some(n => n.trim().toLowerCase() === getLc(chip.name)));
 }
 
 function syncURLWithState() {
@@ -2129,7 +2141,7 @@ function syncURLWithState() {
 
     const qs = params.toString();
     const newURL = window.location.pathname + (qs ? '?' + qs : '');
-    window.history.replaceState({ path: newURL }, '', newURL);
+    window.history.replaceState(null, '', newURL);
 }
 
 // Snapshot of the active theme as "bg.text.muted.accent.bar" (hex, no #), so the
@@ -2164,126 +2176,136 @@ function prepareShareCard(theme) {
     fetch(image).catch(() => { }); // the link works without it
 }
 
-function copyComparisonLink() {
+// Copy text, also where the clipboard is blocked or missing. Resolves to whether it worked.
+async function copyText(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch {
+        const field = document.createElement('textarea');
+        field.value = text;
+        field.style.cssText = 'position: fixed; opacity: 0;';
+        document.body.appendChild(field);
+        field.select();
+        const copied = document.execCommand('copy');
+        field.remove();
+        return copied;
+    }
+}
+
+let shareIconTimer = null;
+async function copyComparisonLink() {
     // Current URL is kept in sync with state; the theme is only added to the copied link
     const shareUrl = new URL(window.location.href);
     const theme = getThemeParam();
     if (theme) shareUrl.searchParams.set('theme', theme);
     const url = shareUrl.toString();
     prepareShareCard(theme);
-    const btn = document.getElementById('share-comparison');
-    const icon = btn ? btn.querySelector('.material-icons-round') : null;
-
-    navigator.clipboard.writeText(url).then(() => {
-        if (icon) {
-            const originalIcon = icon.textContent;
-            icon.textContent = 'check';
-            setTimeout(() => {
-                icon.textContent = originalIcon;
-            }, 2000);
-        }
-    }).catch(err => {
-        console.error('Failed to copy link:', err);
-        // Fallback or legacy copy method could go here
-    });
+    if (!await copyText(url)) {
+        window.prompt(t('compare_share'), url); // to copy by hand
+        return;
+    }
+    const icon = document.querySelector('#share-comparison .material-icons-round');
+    icon.textContent = 'check';
+    clearTimeout(shareIconTimer);
+    shareIconTimer = setTimeout(() => { icon.textContent = 'share'; }, 2000);
 }
+
+// Easter eggs: names that answer back
+const SECRET_WORDS = {
+    kenzi: 'are u a gay furry',
+    bdtech: 'boodoo galala s25 ultra',
+    bojangles: 'u suck',
+    synz: 'synz synz synz synz synz synz synz synz',
+    yeetdom: 'yeetdom is the best',
+    bluein: 'blublublublublublublublu',
+    val: 'valvalvalvalvalvalvalvalvalvalval',
+    riley: 'riley riley riley riley riley riley riley riley',
+    inf: 'honesly i think you should go touch some grass',
+    nagara: 'nagara nagara nagara nagara nagara nagara nagara nagara',
+    kietlak: 'kietlak lắc đít đi',
+    wil: 'pls maid',
+    mortician: 'u are such a nerd i love it'
+};
 
 function initCompareSearch(id) {
     const input = document.getElementById(`input-chip-${id}`);
     const results = document.getElementById(`results-chip-${id}`);
+    const card = document.getElementById(`selector-${id}`);
+    let active = -1; // the result Enter picks
 
-    // Prepare flattened data (cached)
-    if (!window._allChipsPromise) {
-        window._allChipsPromise = loadAllSeries().then(() => {
-            window.allChipsFlat = allChips();
+    const setActive = (index) => {
+        active = index;
+        results.querySelectorAll('.result-item').forEach((item, i) => {
+            item.setAttribute('aria-selected', i === index);
+            if (i === index) item.scrollIntoView({ block: 'nearest' });
         });
-    }
-    window._allChipsPromise.catch(err => console.error('Failed to load chip data:', err));
+        if (index === -1) input.removeAttribute('aria-activedescendant');
+        else input.setAttribute('aria-activedescendant', `result-${id}-${index}`);
+    };
 
-    input.addEventListener('input', (e) => {
-        const val = e.target.value.toLowerCase().trim();
-        maybeEmojiRain(val);
+    const show = (open) => {
+        results.classList.toggle('active', open);
+        input.setAttribute('aria-expanded', open);
+        card.style.zIndex = open ? '1000' : ''; // above the other card
+        setActive(open ? 0 : -1);
+    };
 
-        if (val === 'kenzi') {
-            alert("are u a gay furry");
-        }
-        if (val === 'bdtech') {
-            alert("boodoo galala s25 ultra");
-        }
-        if (val === 'bojangles') {
-            alert("u suck");
-        }
-        if (val === 'synz') {
-            alert("synz synz synz synz synz synz synz synz");
-        }
-        if (val === 'yeetdom') {
-            alert("yeetdom is the best");
-        }
-        if (val === 'bluein') {
-            alert("blublublublublublublublu");
-        }
-        if (val === 'val') {
-            alert("valvalvalvalvalvalvalvalvalvalval");
-        }
-        if (val === 'riley') {
-            alert("riley riley riley riley riley riley riley riley");
-        }
-        if (val === 'inf') {
-            alert("honesly i think you should go touch some grass");
-        }
-        if (val === 'nagara') {
-            alert("nagara nagara nagara nagara nagara nagara nagara nagara");
-        }
-        if (val === 'kietlak') {
-            alert("kietlak l?c dít di");
-        }
-        if (val === 'wil') {
-            alert("pls maid");
-        }
-        if (val === 'mortician') {
-            alert("u are such a nerd i love it")
-        }
-
-        if (!val) {
-            results.classList.remove('active');
+    const search = () => {
+        const query = input.value.toLowerCase().trim();
+        if (!query) return show(false);
+        if (!window.allChipsFlat) {
+            // Still loading: search again once it's there
+            loadCompareChips().then(() => { if (document.activeElement === input) search(); }).catch(showCompareError);
             return;
         }
-
-        if (!window.allChipsFlat) return; // data still loading
-        const matches = window.allChipsFlat.filter(chip =>
-            (chip.name && chip.name.toLowerCase().includes(val)) ||
-            (chip.codename && chip.codename.toLowerCase().includes(val))
-        ).slice(0, 10); // Limit to 10
-
-        if (matches.length > 0) {
-            results.innerHTML = matches.map((chip, idx) => `
-                <div class="result-item" data-action="selectChip" data-slot="${id}" data-index="${window.allChipsFlat.indexOf(chip)}">
-                    <div style="display: flex; align-items: center; gap: 12px;">
-                        <div class="result-item-icon" style="flex-shrink: 0; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.05); border-radius: 8px;">
-                            ${getBrandLogoGlobal(chip.manufacturer).replace('width: 28px; height: 28px;', 'width: 20px; height: 20px;')}
-                        </div>
-                        <div style="display: flex; flex-direction: column;">
-                            <strong>${escapeHtml(chip.name)}</strong>
-                            <small>${escapeHtml(chip.manufacturer)} - ${escapeHtml(chip.releaseDate) || ''}</small>
-                        </div>
+        const matches = [...findChips(query, 'name', window.allChipsFlat)]
+            .sort(([a, rankA], [b, rankB]) => rankA - rankB || b.released - a.released)
+            .slice(0, 10);
+        results.innerHTML = matches.map(([chip], i) => `
+            <div class="result-item" role="option" id="result-${id}-${i}" data-action="selectChip" data-slot="${id}" data-index="${window.allChipsFlat.indexOf(chip)}">
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <div class="result-item-icon" style="flex-shrink: 0; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.05); border-radius: 8px;">
+                        ${getBrandLogoGlobal(chip.manufacturer, '20px')}
+                    </div>
+                    <div style="display: flex; flex-direction: column;">
+                        <strong>${escapeHtml(chip.name)}</strong>
+                        <small>${escapeHtml(chip.manufacturer)} - ${formatValue(chip.releaseDate || 'unknown')}</small>
                     </div>
                 </div>
-            `).join('');
-            results.classList.add('active');
-            // Ensure card is on top when active
-            document.getElementById(`selector-${id}`).style.zIndex = '1000';
-        } else {
-            results.classList.remove('active');
-            document.getElementById(`selector-${id}`).style.zIndex = '';
+            </div>
+        `).join('');
+        show(matches.length > 0);
+    };
+
+    input.addEventListener('input', () => {
+        const word = input.value.toLowerCase().trim();
+        maybeEmojiRain(word);
+        if (Object.hasOwn(SECRET_WORDS, word)) alert(SECRET_WORDS[word]);
+        search();
+    });
+    input.addEventListener('focus', search); // coming back to a half-typed name
+
+    input.addEventListener('keydown', (e) => {
+        const count = results.classList.contains('active') ? results.children.length : 0;
+        if (e.key === 'Escape') {
+            show(false);
+        } else if (count && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            e.preventDefault(); // keep the cursor where it is
+            setActive((active + (e.key === 'ArrowDown' ? 1 : -1) + count) % count);
+        } else if (count && e.key === 'Enter') {
+            const other = id === 1 ? 2 : 1;
+            selectChip(id, parseInt(results.children[active].dataset.index));
+            if (!comparisonState[other]) document.getElementById(`input-chip-${other}`).focus();
         }
     });
 
-    // Hide results on click outside
+    // Hide results when leaving the search, by click or by Tab
     document.addEventListener('click', (e) => {
-        if (!input.contains(e.target) && !results.contains(e.target)) {
-            results.classList.remove('active');
-            document.getElementById(`selector-${id}`).style.zIndex = '';
-        }
+        if (!card.contains(e.target)) show(false);
+    });
+    card.addEventListener('focusout', (e) => {
+        if (e.relatedTarget && !card.contains(e.relatedTarget)) show(false);
     });
 }
 
@@ -2294,6 +2316,7 @@ window.selectChip = function (slot, chipIndex, updateURL = true) {
     // Update UI
     document.getElementById(`selector-${slot}`).querySelector('.selector-search-box').style.display = 'none';
     document.getElementById(`results-chip-${slot}`).classList.remove('active');
+    document.getElementById(`input-chip-${slot}`).setAttribute('aria-expanded', 'false');
 
     const display = document.getElementById(`display-chip-${slot}`);
     display.classList.add('active');
@@ -2311,9 +2334,7 @@ window.selectChip = function (slot, chipIndex, updateURL = true) {
     }
 
     // Defer table update to next animation frame to prevent layout thrashing/jitter
-    requestAnimationFrame(() => {
-        updateComparisonTable();
-    });
+    scheduleComparisonTable();
 }
 
 
@@ -2326,7 +2347,16 @@ window.clearChip = function (slot) {
     syncURLWithState();
 
     // Defer update to smooth out removal animation
+    scheduleComparisonTable();
+}
+
+// A link with two chips picks both at once: draw the table once
+let comparisonTableScheduled = false;
+function scheduleComparisonTable() {
+    if (comparisonTableScheduled) return;
+    comparisonTableScheduled = true;
     requestAnimationFrame(() => {
+        comparisonTableScheduled = false;
         updateComparisonTable();
     });
 }
@@ -2402,32 +2432,32 @@ function getCpuSummary(specString) {
     return parts.join(' · ');
 }
 
-function renderCompareCell(slot, key, value, winner, extra) {
-    const isWin = winner === slot;
-    let inner;
-    if (value === null) {
-        inner = '<span class="cmp-empty">—</span>';
-    } else if (key === 'cpu.specs' && typeof value === 'string' && !isEmptySpecValue(value)) {
+// What a cell shows for a value. Rows where both chips show the same are the "identical" ones.
+function renderCompareValue(key, value) {
+    if (value === null) return '<span class="cmp-empty">—</span>';
+    if (key === 'cpu.specs' && typeof value === 'string' && !isEmptySpecValue(value)) {
         const summary = getCpuSummary(value);
-        inner = (summary ? `<div class="cmp-cpu-summary">${escapeHtml(summary)}</div>` : '') + formatCpuSpecs(value);
-    } else if (CACHE_KEYS.includes(key) && cacheTotalKb(value) !== null) {
-        inner = formatCacheSpec(value);
-    } else {
-        const empty = isEmptySpecValue(value);
-        inner = `<span class="${empty ? 'cmp-empty' : 'cmp-text'}">${formatValue(value)}</span>`;
+        return (summary ? `<div class="cmp-cpu-summary">${escapeHtml(summary)}</div>` : '') + formatCpuSpecs(value);
     }
+    if (CACHE_KEYS.includes(key) && cacheTotalKb(value) !== null) return formatCacheSpec(value);
+    return `<span class="${isEmptySpecValue(value) ? 'cmp-empty' : 'cmp-text'}">${formatValue(value)}</span>`;
+}
+
+function renderCompareCell(slot, key, content, winner, extra) {
+    const isWin = winner === slot;
     const tag = isWin ? renderWinTag(t(compareRules[key].tag), extra) : '';
-    return `<div class="cmp-val cmp-slot-${slot}${isWin ? ' is-win' : ''}">${inner}${tag}</div>`;
+    return `<div class="cmp-val cmp-slot-${slot}${isWin ? ' is-win' : ''}">${content}${tag}</div>`;
 }
 
 function renderWinTag(text, extra) {
     return `<span class="cmp-win-tag"><span class="material-icons-round" aria-hidden="true" translate="no">check</span>${text}${extra ? ` · ${extra}` : ''}</span>`;
 }
 
-// "+586%" for how much bigger the winner is
+// "+586%" for how much bigger the winner is, or "+0.4%" when it's close
 function percentMore(win, lose) {
     if (!win || !lose) return '';
-    return `+${Math.round((win / lose - 1) * 100)}%`;
+    const percent = (win / lose - 1) * 100;
+    return `+${percent < 1 ? Math.max(0.1, percent).toFixed(1) : Math.round(percent)}%`;
 }
 
 // L2 + L3 + SLC in KB. "N/A" or a missing field counts as none; unknown parts make the total a lower bound.
@@ -2465,8 +2495,9 @@ function renderTotalCacheRow(chip1, chip2) {
             ${isWin ? renderWinTag(t('cmp_larger'), percentMore(total.kb, other.kb)) : ''}
         </div>`;
     };
+    const same = t1 && t2 && t1.complete === t2.complete && t1.kb === t2.kb;
     return `
-        <div class="cmp-row cmp-row-total">
+        <div class="cmp-row cmp-row-total${same ? ' is-same' : ''}">
             <div class="cmp-label">${t('cache_total_all')}</div>
             ${cell(1, t1, t2)}
             ${cell(2, t2, t1)}
@@ -2669,6 +2700,8 @@ function renderQuickPicks() {
 }
 
 function updateComparisonTable() {
+    const names = [comparisonState[1], comparisonState[2]].filter(Boolean).map(chip => chip.name);
+    document.title = names.length ? `${names.join(' vs ')} | ReptDoc` : `ReptDoc - ${t('compare_breadcrumb')}`;
     syncSelectorCards();
     renderQuickPicks();
     const container = document.getElementById('comparison-table-wrapper');
@@ -2699,7 +2732,9 @@ function updateComparisonTable() {
 
             if ((v1 === null || isEmptySpecValue(v1)) && (v2 === null || isEmptySpecValue(v2))) return;
 
-            const same = bothSelected && String(v1).trim().toLowerCase() === String(v2).trim().toLowerCase();
+            const content1 = renderCompareValue(row.key, v1);
+            const content2 = renderCompareValue(row.key, v2);
+            const same = bothSelected && content1.toLowerCase() === content2.toLowerCase();
             if (!same) allSame = false;
             const winner = bothSelected ? getSpecWinner(row.key, v1, v2) : 0;
 
@@ -2710,12 +2745,16 @@ function updateComparisonTable() {
             rowsHtml += `
                 <div class="cmp-row${same ? ' is-same' : ''}">
                     <div class="cmp-label">${t(row.label)}</div>
-                    ${renderCompareCell(1, row.key, v1, winner, extra)}
-                    ${renderCompareCell(2, row.key, v2, winner, extra)}
+                    ${renderCompareCell(1, row.key, content1, winner, extra)}
+                    ${renderCompareCell(2, row.key, content2, winner, extra)}
                 </div>`;
         });
 
-        if (group.category === 'category_cpu') rowsHtml += renderTotalCacheRow(chip1, chip2);
+        if (group.category === 'category_cpu') {
+            const totalRow = renderTotalCacheRow(chip1, chip2);
+            if (totalRow && !totalRow.includes('is-same')) allSame = false;
+            rowsHtml += totalRow;
+        }
 
         if (!rowsHtml) return;
 
@@ -2873,11 +2912,9 @@ function renderBenchmarkBar(name1, val1, name2, val2) {
     let diff1 = '', diff2 = '';
     if (val1 > 0 && val2 > 0) {
         if (val1 > val2) {
-            const pctDiff = Math.round(((val1 - val2) / val2) * 100);
-            diff1 = `<span class="benchmark-diff positive">+${pctDiff}%</span>`;
+            diff1 = `<span class="benchmark-diff positive">${percentMore(val1, val2)}</span>`;
         } else if (val2 > val1) {
-            const pctDiff = Math.round(((val2 - val1) / val1) * 100);
-            diff2 = `<span class="benchmark-diff positive">+${pctDiff}%</span>`;
+            diff2 = `<span class="benchmark-diff positive">${percentMore(val2, val1)}</span>`;
         }
     }
 
@@ -2906,12 +2943,14 @@ function renderBenchmarkBar(name1, val1, name2, val2) {
 }
 
 // Toast Notification
+let toastTimer = null;
 function showToast(message) {
     let toast = document.getElementById('toast-notification');
     if (!toast) {
         toast = document.createElement('div');
         toast.id = 'toast-notification';
         toast.className = 'toast-container';
+        toast.setAttribute('role', 'status');
         toast.innerHTML = `
             <span class="material-icons-round toast-icon" aria-hidden="true" translate="no">check_circle</span>
             <span class="toast-message"></span>
@@ -2922,7 +2961,8 @@ function showToast(message) {
     toast.querySelector('.toast-message').textContent = message;
     toast.classList.add('active');
 
-    setTimeout(() => {
+    clearTimeout(toastTimer); // a second message gets its full time
+    toastTimer = setTimeout(() => {
         toast.classList.remove('active');
     }, 3000);
 }
@@ -2977,23 +3017,26 @@ document.addEventListener('click', (e) => {
             window.changeLanguage(currentLang === 'de@informal' ? 'de' : 'de@informal');
             break;
         case 'copyText':
-            navigator.clipboard.writeText(target.dataset.copy);
-            showToast(target.dataset.toast);
+            copyText(target.dataset.copy).then(copied => { if (copied) showToast(target.dataset.toast); });
             break;
         case 'selectChip':
             selectChip(parseInt(target.dataset.slot), parseInt(target.dataset.index));
             break;
         case 'toggleCpuBenchmark':
             toggleCpuBenchmark();
+            document.querySelector('[data-action="toggleCpuBenchmark"]').focus();
             break;
         case 'toggleGpuBenchmark':
             toggleGpuBenchmark();
+            document.querySelector('[data-action="toggleGpuBenchmark"]').focus();
             break;
         case 'toggleCompareDiffOnly':
             toggleCompareDiffOnly();
             break;
         case 'clearChip':
             clearChip(parseInt(target.dataset.slot));
+            // Removed by keyboard: go to the search that takes its place, once that's drawn
+            if (e.detail === 0) requestAnimationFrame(() => focusCompareSearch(parseInt(target.dataset.slot)));
             break;
         case 'focusCompareSearch':
             focusCompareSearch(parseInt(target.dataset.slot));

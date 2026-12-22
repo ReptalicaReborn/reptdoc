@@ -88,9 +88,10 @@
                                 <span class="material-icons-round"
                                     style="color: var(--md-sys-color-on-surface-variant); margin-right: 12px;" aria-hidden="true" translate="no">search</span>
                                 <input type="text" placeholder="Search first SoC..." id="input-chip-1"
-                                    autocomplete="off">
+                                    autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+                                    role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="results-chip-1">
                             </div>
-                            <div class="autocomplete-results" id="results-chip-1"></div>
+                            <div class="autocomplete-results" id="results-chip-1" role="listbox"></div>
                             <div class="quick-picks" id="picks-chip-1"></div>
 
                             <div class="selected-chip-display" id="display-chip-1">
@@ -107,9 +108,10 @@
                                 <span class="material-icons-round"
                                     style="color: var(--md-sys-color-on-surface-variant); margin-right: 12px;" aria-hidden="true" translate="no">search</span>
                                 <input type="text" placeholder="Search second SoC..." id="input-chip-2"
-                                    autocomplete="off">
+                                    autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+                                    role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="results-chip-2">
                             </div>
-                            <div class="autocomplete-results" id="results-chip-2"></div>
+                            <div class="autocomplete-results" id="results-chip-2" role="listbox"></div>
                             <div class="quick-picks" id="picks-chip-2"></div>
 
                             <div class="selected-chip-display" id="display-chip-2">
@@ -127,62 +129,7 @@
         </main>
     </div>
 
-    <!-- Settings Modal -->
-    <div class="modal-overlay" id="settings-modal">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h2 class="settings-title">Settings</h2>
-                <button class="modal-close-btn">
-                    <span class="material-icons-round" aria-hidden="true" translate="no">close</span>
-                </button>
-            </div>
-            <div class="modal-body">
-                <div class="setting-item">
-                    <div class="setting-info">
-                        <h3 class="lang-label">Language</h3>
-                    </div>
-                    <div class="setting-control">
-                        <select id="language-select" data-action="changeLanguage">
-                            <option value="en">English</option>
-                            <option value="vi">Tiếng Việt</option>
-                            <option value="id">Bahasa Indonesia</option>
-                            <option value="tl">Tagalog</option>
-                            <option value="km">ភាសាខ្មែរ</option>
-                            <option value="ru">Русский</option>
-                            <option value="ro">Română</option>
-                            <option value="de">Deutsch</option>
-                            <option value="hu">Magyar</option>
-                            <option value="zh_MO">简体中文</option>
-                            <option value="hi">हिन्दी</option>
-                            <option value="arz">العربية (مصر)</option>
-                            <option value="ar_SA">العربية (السعودية)</option>
-                            <option value="bg">Български</option>
-                            <option value="tr">Türkçe</option>
-                            <option value="ml">മലയാളം</option>
-                        </select>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-</div>
-
-        <!-- Changelog Modal -->
-        <div class="modal-overlay" id="changelog-modal">
-            <div class="modal-content changelog-content">
-                <div class="modal-header">
-                    <h2 class="changelog-title">Changelog</h2>
-                    <button class="modal-close-btn">
-                        <span class="material-icons-round" aria-hidden="true" translate="no">close</span>
-                    </button>
-                </div>
-                <div class="modal-body" id="changelog-body">
-                    <!-- Changelog entries will be rendered here by JS -->
-                </div>
-            </div>
-        </div>
-
-        <script src="script.js" defer></script>
+    <script src="script.js" defer></script>
 </body>
 
 </html>
