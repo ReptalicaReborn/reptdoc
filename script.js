@@ -5,6 +5,31 @@ function escapeHtml(str) {
     return s.replace(/[&<>"'/]/g, c => map[c]);
 }
 
+// Filled in by scripts/build.mjs on the deployed site. Empty when running straight from the
+// repo, where everything loads from the individual files instead.
+const BUILD = typeof __BUILD__ === 'undefined' ? {} : __BUILD__;
+
+async function fetchJson(path) {
+    const response = await fetch(path);
+    if (!response.ok) throw new Error(`Failed to load ${path}`);
+    return response.json();
+}
+
+// Contents of data/<name>.json. The deployed site has them all in one file.
+let dataBundlePromise = null;
+async function loadData(name) {
+    if (!BUILD.data) return fetchJson(`data/${name}.json`);
+    if (!dataBundlePromise) {
+        dataBundlePromise = fetchJson(BUILD.data).catch(err => {
+            dataBundlePromise = null; // retry on the next request
+            throw err;
+        });
+    }
+    const bundle = await dataBundlePromise;
+    if (!bundle[name]) throw new Error(`No data for ${name}`);
+    return bundle[name];
+}
+
 
 
 
@@ -551,11 +576,7 @@ window.switchVariant = function (cardId, variantIndex) {
 let dieshotIndexPromise = null;
 function loadDieshots() {
     if (!dieshotIndexPromise) {
-        dieshotIndexPromise = fetch('data/dieshots.json')
-            .then(response => {
-                if (!response.ok) throw new Error('Failed to load data/dieshots.json');
-                return response.json();
-            })
+        dieshotIndexPromise = loadData('dieshots')
             .then(shots => {
                 const byChip = new Map();
                 const byId = new Map();
@@ -575,6 +596,11 @@ function loadDieshots() {
     }
     return dieshotIndexPromise;
 }
+
+const dieshotUrl = shot => `assets/dieshots/${encodeURIComponent(shot.id)}.webp`;
+// The build makes the small versions, and adds each image's size so its space can be reserved
+const dieshotThumbUrl = shot => BUILD.data ? `assets/dieshots/thumbs/${encodeURIComponent(shot.id)}.webp` : dieshotUrl(shot);
+const dieshotSize = shot => shot.width ? ` width="${shot.width}" height="${shot.height}"` : '';
 
 // Fill every pending .dieshot-slot with thumbnails for its chip (or remove it if there are none)
 async function hydrateDieshots() {
@@ -597,7 +623,7 @@ async function hydrateDieshots() {
                 ${shots.map(shot => `
                     <button type="button" class="dieshot-thumb" data-action="openDieshot" data-shot-id="${escapeHtml(shot.id)}">
                         <span class="dieshot-thumb-media">
-                            <img src="assets/dieshots/${encodeURIComponent(shot.id)}.webp" alt="${escapeHtml(shot.title)} die shot" loading="lazy" decoding="async">
+                            <img src="${dieshotThumbUrl(shot)}" alt="${escapeHtml(shot.title)} die shot"${dieshotSize(shot)} loading="lazy" decoding="async">
                         </span>
                         <span class="dieshot-thumb-info">
                             <span class="dieshot-thumb-title">${escapeHtml(shot.title)}</span>
@@ -647,19 +673,24 @@ async function openDieshot(shotId) {
         box.setAttribute('aria-modal', 'true');
         document.body.appendChild(box);
     }
+    // Show the thumbnail in the image's place until the full version has loaded
+    const reserve = shot.width ? ` style="min-width: min(${shot.width}px, 900px, 100%);"` : '';
+    const placeholder = shot.width ? ` style="background: #000 url(${dieshotThumbUrl(shot)}) center / contain no-repeat;"` : '';
     box.innerHTML = `
         <div class="dieshot-lightbox-backdrop" data-action="closeDieshot"></div>
-        <figure class="dieshot-lightbox-figure">
+        <figure class="dieshot-lightbox-figure"${reserve}>
             <button type="button" class="dieshot-lightbox-close" data-action="closeDieshot" aria-label="${escapeHtml(t('close'))}">
                 <span class="material-icons-round">close</span>
             </button>
-            <img src="assets/dieshots/${encodeURIComponent(shot.id)}.webp" alt="${escapeHtml(shot.title)} die shot">
+            <img src="${dieshotUrl(shot)}" alt="${escapeHtml(shot.title)} die shot"${dieshotSize(shot)}${placeholder}>
             <figcaption>
                 <div class="dieshot-lightbox-title">${escapeHtml(shot.title)}</div>
                 <div class="dieshot-lightbox-brand">${escapeHtml(shot.brand)}</div>
                 <p>${escapeHtml(shot.desc)}</p>
             </figcaption>
         </figure>`;
+    const image = box.querySelector('figure img');
+    image.addEventListener('load', () => { image.style.backgroundImage = 'none'; }, { once: true });
     box.setAttribute('aria-label', `${shot.title} ${t('dieshot')}`);
     dieshotLastFocus = document.activeElement;
     // Next frame so the transition runs
@@ -1075,24 +1106,18 @@ if (!currentLang) {
 let loadedTranslations = {};
 
 async function loadLocales() {
-    // Always load English as the base so untranslated keys fall back to it
+    const load = lang => fetchJson(BUILD.version ? `locales/${lang}.json?v=${BUILD.version}` : `locales/${lang}.json`)
+        .catch(e => {
+            console.error('Failed to load locale:', e);
+            return {};
+        });
+    // English is always the base so untranslated keys fall back to it
     // instead of showing the raw key.
-    let base = {};
-    try {
-        const enResponse = await fetch('locales/en.json');
-        if (enResponse.ok) base = await enResponse.json();
-    } catch (e) {
-        console.error('Failed to load fallback locale:', e);
-    }
-    loadedTranslations = base;
-    if (currentLang === 'en') return;
-    try {
-        const response = await fetch(`locales/${currentLang}.json`);
-        if (!response.ok) throw new Error('Locale not found');
-        loadedTranslations = Object.assign({}, base, await response.json());
-    } catch (e) {
-        console.error('Failed to load locale:', e);
-    }
+    const [base, translated] = await Promise.all([
+        BUILD.en || load('en'),
+        currentLang === 'en' ? {} : load(currentLang)
+    ]);
+    loadedTranslations = Object.assign({}, base, translated);
 }
 
 function t(key) {
@@ -1151,11 +1176,7 @@ function loadSeries(key) {
     const info = seriesDataMap[key];
     if (!info || key === 'global' || info.loaded) return Promise.resolve();
     if (!seriesLoadPromises[key]) {
-        seriesLoadPromises[key] = fetch(`data/${key}.json`)
-            .then(response => {
-                if (!response.ok) throw new Error(`Failed to load data/${key}.json`);
-                return response.json();
-            })
+        seriesLoadPromises[key] = loadData(key)
             .then(chips => {
                 info.data = chips;
                 info.loaded = true;
@@ -1704,27 +1725,27 @@ function renderWelcomePage() {
                 </p>
                 <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-bottom: 28px;">
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/hu.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Magyar">
+                        <img src="assets/flags/hu.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Magyar">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Magyar</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">mackovaok (Kris)</span>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/in.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="हिन्दी">
+                        <img src="assets/flags/in.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="हिन्दी">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">हिन्दी</span>
                         <a href="https://github.com/Egapboi" target="_blank" style="color: var(--md-sys-color-on-surface-variant); text-decoration: none; display: flex; align-items: center; gap: 4px;">egapboi <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg></a>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/cn.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="简体中文">
+                        <img src="assets/flags/cn.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="简体中文">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">简体中文</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">syobe</span>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/kh.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="ភាសាខ្មែر">
+                        <img src="assets/flags/kh.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="ភាសាខ្មែر">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">ភាសាខ្មែរ</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">Kenzi</span>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/ph.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Tagalog">
+                        <img src="assets/flags/ph.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Tagalog">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Tagalog</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">Riley</span>
                     </div>
@@ -1734,53 +1755,53 @@ function renderWelcomePage() {
                                 <g id="color"><rect x="5" y="17" width="62" height="38" fill="#fff"/><path transform="translate(6,18)" fill="#61B2E4" d="M 57.81375,0 L 44.5425,0 60,34.2 60,36 47.5425,36 31.27125,0 18,0 34.27125,36 21,36 9,9.45 0,7.155 0,18.9 7.72875,36 21,36 0,30.645 0,18.9 60,34.2 60,22.455 9,9.45 4.72875,0 18,0 60,10.71 60,4.8375 z"/></g>
                                 <g id="line"><path fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M67 17H5V55H67V17Z"/></g>
                             </svg>` :
-            `<img src="https://flagcdn.com/w40/de.png" width="28" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Deutsch">`
+            `<img src="assets/flags/de.png" loading="lazy" width="28" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Deutsch">`
         }
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">${currentLang === 'de@informal' ? 'Bayerisch' : 'Deutsch'}</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">SnitchPikachu</span>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/ro.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Română">
+                        <img src="assets/flags/ro.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Română">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Română</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">fro0st</span>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/ru.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Русский">
+                        <img src="assets/flags/ru.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Русский">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Русский</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">fro0st, MaxSpec</span>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/id.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Bahasa Indonesia">
+                        <img src="assets/flags/id.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Bahasa Indonesia">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Bahasa Indonesia</span>
                         <a href="https://bsky.app/profile/edibletomb.bsky.social" target="_blank" style="color: var(--md-sys-color-on-surface-variant); text-decoration: none; display: flex; align-items: center; gap: 4px;">edibletomb <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 600 531"><path d="m135.72 44.03c66.496 49.921 138.02 151.14 164.28 205.46 26.262-54.316 97.782-155.54 164.28-205.46 47.98-36.021 125.72-63.892 125.72 24.795 0 17.712-10.155 148.79-16.111 170.07-20.703 73.984-96.144 92.854-163.25 81.433 117.3 19.964 147.14 86.092 82.697 152.22-122.39 125.59-175.91-31.511-189.63-71.766-2.514-7.3797-3.6904-10.832-3.7077-7.8964-0.0174-2.9357-1.1937 0.51669-3.7077 7.8964-13.714 40.255-67.233 197.36-189.63 71.766-64.444-66.128-34.605-132.26 82.697-152.22-67.108 11.421-142.55-7.4491-163.25-81.433-5.9562-21.282-16.111-152.36-16.111-170.07 0-88.687 77.742-60.816 125.72-24.795z"/></svg></a>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/eg.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="العربية (مصر)">
+                        <img src="assets/flags/eg.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="العربية (مصر)">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">العربية (مصر)</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">1x0</span>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/sa.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="العربية (السعودية)">
+                        <img src="assets/flags/sa.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="العربية (السعودية)">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">العربية (السعودية)</span>
                         <a href="https://www.instagram.com/1gzzt/" target="_blank" style="color: var(--md-sys-color-on-surface-variant); text-decoration: none; display: flex; align-items: center; gap: 4px;">ryan<svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.791-4-4s1.791-4 4-4 4 1.791 4 4-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg></a>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/bg.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Български">
+                        <img src="assets/flags/bg.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Български">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Български</span>
                         <span style="color: var(--md-sys-color-on-surface-variant); cursor: pointer; display: flex; align-items: center; gap: 4px; transition: color 0.2s;" class="hoverable-link" data-action="copyText" data-copy="dumbass.cat" data-toast="Discord copied: dumbass.cat">Lyuuu <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.29a.074.074 0 0 1 .077-.01c3.927 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .077.01c.12.098.246.196.373.29a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.874.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.078.078 0 0 0 .031-.055c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.182 0-2.156-1.085-2.156-2.419 0-1.333.956-2.419 2.156-2.419 1.21 0 2.176 1.096 2.156 2.419 0 1.334-.945 2.419-2.156 2.419zm7.974 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.419 0 1.334-.946 2.419-2.157 2.419z"/></svg></span>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/tr.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Türkçe">
+                        <img src="assets/flags/tr.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Türkçe">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Türkçe</span>
                         <span style="color: var(--md-sys-color-on-surface-variant); cursor: pointer; display: flex; align-items: center; gap: 4px; transition: color 0.2s;" class="hoverable-link" data-action="copyText" data-copy="emitra" data-toast="Discord copied: emitra">emitra <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.29a.074.074 0 0 1 .077-.01c3.927 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .077.01c.12.098.246.196.373.29a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.874.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .031-.055c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.182 0-2.156-1.085-2.156-2.419 0-1.333.956-2.419 2.156-2.419 1.21 0 2.176 1.096 2.156 2.419 0 1.334-.945 2.419-2.156 2.419zm7.974 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.419 0 1.334-.946 2.419-2.157 2.419z"/></svg></span>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/in.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="മലയാളം">
+                        <img src="assets/flags/in.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="മലയാളം">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">മലയാളം</span>
                         <span style="color: var(--md-sys-color-on-surface-variant); cursor: pointer; display: flex; align-items: center; gap: 4px; transition: color 0.2s;" class="hoverable-link" data-action="copyText" data-copy="daemonxyz" data-toast="Discord copied: daemonxyz">Junkler <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.29a.074.074 0 0 1 .077-.01c3.927 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .077.01c.12.098.246.196.373.29a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.874.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .031-.055c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.182 0-2.156-1.085-2.156-2.419 0-1.333.956-2.419 2.156-2.419 1.21 0 2.176 1.096 2.156 2.419 0 1.334-.945 2.419-2.156 2.419zm7.974 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.419 0 1.334-.946 2.419-2.157 2.419z"/></svg></span>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/pl.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Polski">
+                        <img src="assets/flags/pl.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Polski">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Polski</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">abys</span>
                     </div>
@@ -2080,19 +2101,18 @@ function getBrandLogoGlobal(manufacturer, size) {
     if (!manufacturer) return `<span class="material-icons-round" style="font-size: ${iconSize}; color: var(--md-sys-color-primary);">memory</span>`;
 
     const m = manufacturer.toLowerCase().trim();
-    const simpleIconsBase = "https://cdn.simpleicons.org";
     const imgStyle = `width: ${iconSize}; height: ${iconSize}; object-fit: contain;`;
 
-    // Logos mapped to official Simple Icons / Local files
+    // Logos from Simple Icons, in assets/logos/
     const logos = {
-        'apple silicon': `<img src="${simpleIconsBase}/apple/white" alt="Apple" style="${imgStyle}" class="brand-logo-apple">`,
-        'qualcomm': `<img src="${simpleIconsBase}/qualcomm/E2E2E2" alt="Qualcomm" style="${imgStyle}">`,
-        'mediatek': `<img src="${simpleIconsBase}/mediatek/color" alt="MediaTek" style="${imgStyle}">`,
-        'exynos': `<img src="${simpleIconsBase}/samsung/1428A0" alt="Samsung" style="${imgStyle}">`,
+        'apple silicon': `<img src="assets/logos/apple.svg" alt="Apple" style="${imgStyle}" class="brand-logo-apple">`,
+        'qualcomm': `<img src="assets/logos/qualcomm.svg" alt="Qualcomm" style="${imgStyle}">`,
+        'mediatek': `<img src="assets/logos/mediatek.svg" alt="MediaTek" style="${imgStyle}">`,
+        'exynos': `<img src="assets/logos/samsung.svg" alt="Samsung" style="${imgStyle}">`,
         'google': `<svg viewBox="0 0 24 24" style="width: ${iconSize}; height: ${iconSize};" xmlns="http://www.w3.org/2000/svg"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg>`,
         'unisoc': `<img src="unisoc-logo.png" alt="Unisoc" style="${imgStyle}">`,
-        'xiaomi': `<img src="${simpleIconsBase}/xiaomi/FF6900" alt="Xiaomi" style="${imgStyle}">`,
-        'hisilicon': `<img src="${simpleIconsBase}/huawei/C20E1A" alt="HiSilicon" style="${imgStyle}">`
+        'xiaomi': `<img src="assets/logos/xiaomi.svg" alt="Xiaomi" style="${imgStyle}">`,
+        'hisilicon': `<img src="assets/logos/huawei.svg" alt="HiSilicon" style="${imgStyle}">`
     };
 
     return logos[m] || `<span class="material-icons-round" style="font-size: ${iconSize}; color: var(--md-sys-color-primary);">memory</span>`;
@@ -3054,6 +3074,16 @@ const hoverStyle = document.createElement('style');
 hoverStyle.textContent = `.hoverable-link:hover { color: var(--md-sys-color-primary) !important; }`;
 document.head.appendChild(hoverStyle);
 
+// Get the chip data once the home page has settled, so opening a series or searching is instant
+function prefetchChipData() {
+    const saveData = navigator.connection && navigator.connection.saveData;
+    if (!BUILD.data || saveData) return;
+    const run = () => loadAllSeries().catch(() => { }); // retried when it's actually needed
+    const whenIdle = () => window.requestIdleCallback ? requestIdleCallback(run, { timeout: 2000 }) : setTimeout(run, 500);
+    if (document.readyState === 'complete') whenIdle();
+    else window.addEventListener('load', whenIdle, { once: true });
+}
+
 // Init
 document.addEventListener('DOMContentLoaded', async () => {
     await loadLocales();
@@ -3070,5 +3100,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         renderWelcomePage();
         initNavigation();
         initSearch();
+        prefetchChipData();
     }
 });

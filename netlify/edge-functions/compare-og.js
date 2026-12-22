@@ -1,94 +1,59 @@
-// Adds per-comparison Open Graph tags to compare.html so links like
+// Swaps the default Open Graph tags in compare.html for ones about the two chips in the link:
 //   /compare.html?chip1=A19%20Pro&chip2=Snapdragon%208%20Elite
-// get a useful embed in Discord and other chat apps. Those crawlers don't run
-// JavaScript, so the tags have to be in the HTML we serve.
+// Discord and other chat apps don't run JavaScript, so the tags have to be in the HTML we serve.
 //
-// SERIES_KEYS must match the files in /data (and the keys in seriesDataMap in script.js).
-const SERIES_KEYS = [
-  'a-series', 'm-series',
-  'snapdragon-8', 'snapdragon-7', 'snapdragon-6', 'snapdragon-4', 'snapdragon-2', 'snapdragon-x',
-  'dimensity-9000', 'dimensity-8000', 'dimensity-7000', 'dimensity-6000', 'dimensity-1000',
-  'dimensity-900', 'dimensity-800', 'dimensity-700',
-  'helio-g', 'helio-x', 'helio-p', 'helio-a',
-  'kirin-9000', 'kirin-800', 'kirin-700', 'kirin-600', 'kirin-tablet', 'kirin-past',
-  'exynos-2000', 'exynos-1000', 'exynos-900', 'exynos-800', 'exynos-9', 'exynos-8',
-  'exynos-7', 'exynos-5', 'exynos-4', 'exynos-3',
-  'tensor', 'loongson-3a', 'unisoc', 'xiaomi',
-];
+// This must not fetch anything. It used to load the chip data from the site's own address, so
+// one slow or failed request out of 40 meant no embed at all. The names are now bundled in.
+import chipNames from '../generated/chip-names.js'; // written by scripts/build.mjs
 
-let chipIndexPromise = null;
-
-function loadChipIndex(origin) {
-  if (!chipIndexPromise) {
-    chipIndexPromise = Promise.all(
-      SERIES_KEYS.map(async (key) => {
-        const res = await fetch(`${origin}/data/${key}.json`);
-        if (!res.ok) throw new Error(`Failed to load ${key}`);
-        return res.json();
-      })
-    ).then((lists) => {
-      const index = new Map();
-      for (const chip of lists.flat()) {
-        if (chip.name && !index.has(chip.name.toLowerCase())) index.set(chip.name.toLowerCase(), chip);
-      }
-      return index;
-    }).catch((err) => {
-      chipIndexPromise = null; // retry on the next request
-      throw err;
-    });
-  }
-  return chipIndexPromise;
-}
+const namesByKey = new Map(chipNames.map((name) => [name.toLowerCase(), name]));
+const findChip = (param) => namesByKey.get((param || '').trim().toLowerCase()) || null;
 
 const escapeHtml = (s) =>
   String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export default async (request, context) => {
   const url = new URL(request.url);
-  const name1 = url.searchParams.get('chip1') || url.searchParams.get('chip');
-  const name2 = url.searchParams.get('chip2');
+  const a = findChip(url.searchParams.get('chip1') || url.searchParams.get('chip'));
+  const b = findChip(url.searchParams.get('chip2'));
   const response = await context.next();
-  if (!name1 && !name2) return response;
+  if (!a && !b) return response;
   if (!(response.headers.get('content-type') || '').includes('text/html')) return response;
 
-  let a = null, b = null;
-  try {
-    const index = await loadChipIndex(url.origin);
-    a = name1 ? index.get(name1.toLowerCase()) : null;
-    b = name2 ? index.get(name2.toLowerCase()) : null;
-  } catch (err) {
-    console.error(err);
-    return response;
-  }
-  if (!a && !b) return response;
-
-  const title = a && b ? `${a.name} vs ${b.name}` : (a || b).name;
+  const title = a && b ? `${a} vs ${b}` : a || b;
   // The card image carries the actual numbers, so keep the text to one short line
   const description = a && b ? 'Side-by-side specs and benchmarks' : 'Compare SoC specs and benchmarks on ReptDoc';
 
-  // Rendered by netlify/functions/compare-card.mjs; needs both chips, else fall back to the logo
-  // The sharer's theme (see getThemeParam in script.js) rides along so the card matches it
+  // Rendered by netlify/functions/compare-card.mjs; needs both chips, else fall back to the logo.
+  // The sharer's theme (see getThemeParam in script.js) rides along so the card matches it.
   const theme = /^([0-9a-f]{6}\.){4}[0-9a-f]{6}(\.(trans|nonbinary|gay|lesbian|bisexual|pansexual))?$/i.test(url.searchParams.get('theme') || '') ? url.searchParams.get('theme') : null;
   const image = a && b
-    ? escapeHtml(`${url.origin}/og/compare.png?chip1=${encodeURIComponent(a.name)}&chip2=${encodeURIComponent(b.name)}${theme ? `&theme=${theme}` : ''}`)
+    ? `${url.origin}/og/compare.png?chip1=${encodeURIComponent(a)}&chip2=${encodeURIComponent(b)}${theme ? `&theme=${theme}` : ''}`
     : `${url.origin}/favicon.png`;
+  const size = a && b ? [1200, 630] : [64, 64];
 
+  // Every image tag needs its size: without one, Discord downloads the image to measure it, and
+  // it gives up on the whole embed after 10 seconds. That's also why there's no twitter:image
+  // (X uses og:image when it's missing).
   const tags = [
     `<meta property="og:title" content="${escapeHtml(title)} | ReptDoc">`,
     `<meta property="og:description" content="${escapeHtml(description)}">`,
     `<meta property="og:type" content="website">`,
     `<meta property="og:site_name" content="ReptDoc">`,
-    `<meta property="og:image" content="${image}">`,
-    `<meta property="og:image:width" content="1200">`,
-    `<meta property="og:image:height" content="630">`,
+    `<meta property="og:image" content="${escapeHtml(image)}">`,
+    `<meta property="og:image:width" content="${size[0]}">`,
+    `<meta property="og:image:height" content="${size[1]}">`,
     `<meta name="twitter:card" content="${a && b ? 'summary_large_image' : 'summary'}">`,
-    `<meta name="twitter:image" content="${image}">`,
   ].join('\n    ');
 
-  const html = (await response.text()).replace('</head>', `    ${tags}\n</head>`);
+  // Replace rather than add: Discord uses the first title and description it finds
+  const html = (await response.text()).replace(/<!-- embed -->[\s\S]*?<!-- \/embed[\s\S]*?-->/, () => tags);
   const headers = new Headers(response.headers);
   headers.delete('content-length');
   return new Response(html, { status: response.status, headers });
 };
 
-export const config = { path: ['/compare', '/compare.html'] };
+export const config = {
+  path: ['/compare', '/compare.html'],
+  onError: 'bypass', // serve the page with its default tags rather than an error
+};

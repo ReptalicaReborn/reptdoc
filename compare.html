@@ -5,21 +5,26 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <!-- SECURITY PATCH: Content Security Policy -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://flagcdn.com https://cdn.simpleicons.org; connect-src 'self';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self';">
     <title>ReptDoc - Compare</title>
+    <meta name="description" content="Compare two mobile or desktop chips side by side: CPU, GPU, caches, process node and benchmark scores.">
     <meta name="theme-color" content="#12100E" media="(prefers-color-scheme: dark)">
     <meta name="theme-color" content="#FDFBFF" media="(prefers-color-scheme: light)">
+    <!-- embed -->
+    <meta property="og:title" content="Compare SoCs | ReptDoc">
+    <meta property="og:description" content="Side-by-side specs and benchmarks">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="ReptDoc">
+    <meta property="og:image" content="/favicon.png">
+    <meta property="og:image:width" content="64">
+    <meta property="og:image:height" content="64">
+    <meta name="twitter:card" content="summary">
+    <!-- /embed: netlify/edge-functions/compare-og.js swaps this block for the chips in the link -->
     <link rel="icon" type="image/png" href="favicon.png">
-    <!-- Preconnect first so the connection is ready before font requests -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <!-- All fonts in one request: Material Icons, Google Sans, Outfit, Share Tech Mono -->
-    <link
-        href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@100..900&family=Inter:wght@100..900&family=Outfit:wght@300;400;500;700&family=Share+Tech+Mono&display=swap"
-        rel="stylesheet">
-    <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=131">
-    <script src="theme.js?v=3"></script>
+    <link rel="preload" href="assets/fonts/outfit-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="assets/fonts/material-icons-round.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="style.css">
+    <script src="theme.js"></script>
 </head>
 
 <body>
@@ -177,7 +182,7 @@
             </div>
         </div>
 
-        <script src="script.js?v=22" defer></script>
+        <script src="script.js" defer></script>
 </body>
 
 </html>

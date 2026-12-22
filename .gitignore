@@ -5,3 +5,6 @@ node_modules/
 .env
 .vscode/
 git_*.txt
+dist/
+netlify/generated/
+.netlify/
