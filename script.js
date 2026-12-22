@@ -1098,7 +1098,7 @@ function loadSeries(key) {
                 // At the top of the file nothing is above it, so unreleased chips come first.
                 let released = 1e6;
                 info.data = chips.map(chip => {
-                    released = compareRules.releaseDate.parse(chip.releaseDate) ?? released;
+                    released = releaseMonths(chip.releaseDate)?.[0] ?? released;
                     return { ...chip, manufacturer: info.manufacturer, seriesKey: key, released };
                 });
                 info.loaded = true;
@@ -2383,24 +2383,24 @@ const COMPARE_CATEGORY_ICONS = {
     category_arch: 'architecture'
 };
 
-// Comparable numbers for the few specs where "better" is unambiguous.
+// The first and last month a date can mean: "2023" is all of 2023, "2023.Q2" is April to June
+function releaseMonths(date) {
+    const m = String(date).match(/^(\d{4})(?:\.(?:Q([1-4])|(\d{1,2})))?/i);
+    if (!m) return null;
+    const first = m[1] * 12 + (m[2] ? m[2] * 3 - 2 : +m[3] || 1);
+    return [first, first + (m[2] ? 2 : m[3] ? 0 : 11)];
+}
+
+// Comparable numbers (or a lowest and highest one) for the few specs where "better" is unambiguous.
 // Returns null when a value can't be parsed cleanly, so nothing is highlighted.
 const compareRules = {
-    releaseDate: {
-        better: 'higher', tag: 'cmp_newer', parse: v => {
-            const m = String(v).match(/^(\d{4})(?:\.(Q[1-4]|\d{1,2}))?/i);
-            if (!m) return null;
-            let month = 0;
-            if (m[2]) month = /^q/i.test(m[2]) ? parseInt(m[2].slice(1)) * 3 - 2 : parseInt(m[2]);
-            return parseInt(m[1]) * 12 + month;
-        }
-    },
+    releaseDate: { better: 'higher', tag: 'cmp_newer', parse: releaseMonths },
     process: {
         better: 'lower', tag: 'cmp_smaller_node', parse: v => {
             const s = String(v);
             const nm = s.match(/(\d+(?:\.\d+)?)\s*nm/i);
             if (nm) return parseFloat(nm[1]);
-            const n = s.match(/\bN(\d)\b/);
+            const n = s.match(/\bN(\d+)/); // TSMC's names: N4P is 4nm
             return n ? parseFloat(n[1]) : null;
         }
     },
@@ -2415,8 +2415,11 @@ function getSpecWinner(key, v1, v2) {
     if (!rule || isEmptySpecValue(v1) || isEmptySpecValue(v2)) return 0;
     const n1 = rule.parse(v1);
     const n2 = rule.parse(v2);
-    if (n1 === null || n2 === null || n1 === n2) return 0;
-    const firstWins = rule.better === 'higher' ? n1 > n2 : n1 < n2;
+    if (n1 === null || n2 === null) return 0;
+    const [low1, high1 = low1] = [].concat(n1);
+    const [low2, high2 = low2] = [].concat(n2);
+    if (low1 <= high2 && low2 <= high1) return 0; // the same, or can't tell
+    const firstWins = rule.better === 'higher' ? low1 > high2 : high1 < low2;
     return firstWins ? 1 : 2;
 }
 
@@ -2480,7 +2483,7 @@ function totalCacheKb(chip) {
         if (parsed !== null) {
             kb += parsed;
             known++;
-        } else if (!['n/a', '-'].includes(String(v).trim().toLowerCase())) { // missing field = no such cache
+        } else if (!/^(n\/a|-$)/i.test(String(v).trim())) { // missing field = no such cache
             complete = false;
         }
     });
@@ -2623,8 +2626,7 @@ function getQuickPicks(chip) {
     // Older/newer in the series: skip binned variants of the same chip and mid-cycle
     // cut-downs, and prefer the chip in the same spot of the previous/next generation
     // (Kirin 9050 -> 9030, Kirin 9050 Pro -> 9030 Pro)
-    const parseDate = compareRules.releaseDate.parse;
-    const dateOf = c => c.releaseDate ? parseDate(c.releaseDate) : null;
+    const dateOf = c => releaseMonths(c.releaseDate)?.[0] ?? null;
     const myDate = dateOf(chip);
     if (myDate !== null) {
         const family = c => c.binnedOf || c.name;
