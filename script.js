@@ -2199,12 +2199,23 @@ function getThemeParam() {
     return parts.join('.') + (pride ? `.${pride}` : '');
 }
 
+// Ask for the link's card image as soon as it's shared, so it's drawn and cached by the time the
+// link is pasted somewhere. After a quiet spell the first card takes about 3 seconds. The address
+// has to be the same as the og:image in netlify/edge-functions/compare-og.js for this to help.
+function prepareShareCard(theme) {
+    const [a, b] = [comparisonState[1], comparisonState[2]];
+    if (!BUILD.data || !a || !b) return;
+    const image = `/og/compare.png?chip1=${encodeURIComponent(a.name)}&chip2=${encodeURIComponent(b.name)}${theme ? `&theme=${theme}` : ''}`;
+    fetch(image).catch(() => { }); // the link works without it
+}
+
 function copyComparisonLink() {
     // Current URL is kept in sync with state; the theme is only added to the copied link
     const shareUrl = new URL(window.location.href);
     const theme = getThemeParam();
     if (theme) shareUrl.searchParams.set('theme', theme);
     const url = shareUrl.toString();
+    prepareShareCard(theme);
     const btn = document.getElementById('share-comparison');
     const icon = btn ? btn.querySelector('.material-icons-round') : null;
 

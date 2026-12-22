@@ -26,6 +26,7 @@ export default async (request, context) => {
 
   // Rendered by netlify/functions/compare-card.mjs; needs both chips, else fall back to the logo.
   // The sharer's theme (see getThemeParam in script.js) rides along so the card matches it.
+  // prepareShareCard in script.js requests this same address ahead of time.
   const theme = /^([0-9a-f]{6}\.){4}[0-9a-f]{6}(\.(trans|nonbinary|gay|lesbian|bisexual|pansexual))?$/i.test(url.searchParams.get('theme') || '') ? url.searchParams.get('theme') : null;
   const image = a && b
     ? `${url.origin}/og/compare.png?chip1=${encodeURIComponent(a)}&chip2=${encodeURIComponent(b)}${theme ? `&theme=${theme}` : ''}`

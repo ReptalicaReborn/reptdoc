@@ -2,8 +2,8 @@
 // (see netlify/edge-functions/compare-og.js).
 //
 // The chip data, fonts and resvg wasm ship with the function (included_files in netlify.toml)
-// and are read from disk. Fetching them from the site's own address made the card slow to start
-// and dependent on 43 requests to whichever domain the link was on.
+// and are read from disk. Fetching them from the site's own address added a second to a cold
+// start and made the card depend on 43 requests to whichever domain the link was on.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import satori from 'satori';

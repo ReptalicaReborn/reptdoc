@@ -28,7 +28,7 @@ Netlify runs `scripts/build.mjs` on every deploy (set up in `netlify.toml`) and 
 Fonts, flags and brand logos live in `assets/`, so the site never waits on another host. Any [Material Icons Round](https://fonts.google.com/icons?icon.set=Material+Icons&icon.style=Rounded) icon works by name.
 
 ## 🔗 Discord / link embeds
-Comparison links (`compare.html?chip1=...&chip2=...`) get a per-comparison embed via a Netlify Edge Function (`netlify/edge-functions/compare-og.js`) that injects Open Graph tags, and a Netlify Function (`netlify/functions/compare-card.mjs`, served at `/og/compare.png`) renders a side-by-side comparison card image (satori + resvg). Chat apps don't run JavaScript, so this has to happen server-side. Both ship with the chip data they need instead of downloading it from the site, so embeds work the same on every domain.
+Comparison links (`compare.html?chip1=...&chip2=...`) get a per-comparison embed via a Netlify Edge Function (`netlify/edge-functions/compare-og.js`) that injects Open Graph tags, and a Netlify Function (`netlify/functions/compare-card.mjs`, served at `/og/compare.png`) renders a side-by-side comparison card image (satori + resvg). Chat apps don't run JavaScript, so this has to happen server-side. Both ship with the chip data they need instead of downloading it from the site, so embeds work the same on every domain. The Share button asks for the card straight away, so it's drawn and cached by the time the link is pasted.
 
 Discord remembers a link's embed for about 30 minutes. To see a change sooner, add something to the end of the link, like `&v=2`.
 
