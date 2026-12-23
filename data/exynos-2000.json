@@ -8,13 +8,16 @@
   "name": "Exynos 2700",
   "codename": "Ulysses",
   "partNumber": "S5E9975",
-  "process": "Samsung 2nm (SF2)",
+  "releaseDate": "2026.12",
+  "process": "Samsung 2nm (SF2P)",
   "dieSize": "Unknown",
   "architecture": "ARMv9.3-A",
   "cpu": {
-   "specs": "1x C2-Ultra + 5x C2-Pro High Clock + 4x C2-Pro Low Clock"
+   "specs": "1x C2-Ultra @ 4.24 GHz + 1x C2-Ultra @ 3.36 GHz + 4x C2-Pro @ 3.74 GHz + 4x C2-Pro @ 2.88 GHz"
   },
-  "gpu": "Samsung Xclipse 970 (AMD RDNA, 8WGP)"
+  "gpu": "Samsung Xclipse 970 (AMD RDNA, 8WGP)",
+  "npu": "Samsung NPU (40K MAC)",
+  "memory": "LPDDR5X"
  },
  {
   "name": "Exynos 2600",
