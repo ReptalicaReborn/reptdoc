@@ -5,21 +5,26 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <!-- SECURITY PATCH: Content Security Policy -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://flagcdn.com https://cdn.simpleicons.org; connect-src 'self';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self';">
     <title>ReptDoc - Compare</title>
+    <meta name="description" content="Compare two mobile or desktop chips side by side: CPU, GPU, caches, process node and benchmark scores.">
     <meta name="theme-color" content="#12100E" media="(prefers-color-scheme: dark)">
-    <meta name="theme-color" content="#FDFBFF" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#E6E2D6" media="(prefers-color-scheme: light)">
+    <!-- embed -->
+    <meta property="og:title" content="Compare SoCs | ReptDoc">
+    <meta property="og:description" content="Side-by-side specs and benchmarks">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="ReptDoc">
+    <meta property="og:image" content="/favicon.png">
+    <meta property="og:image:width" content="64">
+    <meta property="og:image:height" content="64">
+    <meta name="twitter:card" content="summary">
+    <!-- /embed: netlify/edge-functions/compare-og.js swaps this block for the chips in the link -->
     <link rel="icon" type="image/png" href="favicon.png">
-    <!-- Preconnect first so the connection is ready before font requests -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <!-- All fonts in one request: Material Icons, Google Sans, Outfit, Share Tech Mono -->
-    <link
-        href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@100..900&family=Inter:wght@100..900&family=Outfit:wght@300;400;500;700&family=Share+Tech+Mono&display=swap"
-        rel="stylesheet">
-    <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=131">
-    <script src="theme.js?v=3"></script>
+    <link rel="preload" href="assets/fonts/google-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="assets/fonts/material-icons-round.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="style.css">
+    <script src="theme.js"></script>
 </head>
 
 <body>
@@ -27,13 +32,13 @@
     <div class="app-container">
         <!-- Sidebar (Reused structure) -->
         <aside class="sidebar">
-            <div class="logo-area" id="logo-home-link">
+            <a class="logo-area" id="logo-home-link" href="index.html">
                 <h2>ReptDoc</h2>
-            </div>
+            </a>
 
             <div class="nav-menu">
                 <a href="index.html" class="nav-item nav-back-home">
-                    <span class="material-icons-round" style="font-size: 24px;">arrow_back</span>
+                    <span class="material-icons-round" style="font-size: 24px;" aria-hidden="true" translate="no">arrow_back</span>
                     <span class="home-label">Back to home</span>
                 </a>
             </div>
@@ -46,24 +51,24 @@
         <!-- Main Content -->
         <main class="main-content">
             <header class="top-bar">
-                <div style="display: flex; align-items: center; gap: 12px;">
+                <div class="top-bar-start">
                     <button class="btn-icon mobile-menu-btn" id="menu-toggle" aria-label="Toggle menu">
-                        <span class="material-icons-round">menu</span>
+                        <span class="material-icons-round" aria-hidden="true" translate="no">menu</span>
                     </button>
                     <div class="breadcrumbs">
                         <a href="index.html">Home</a>
-                        <span class="material-icons-round separator">chevron_right</span>
+                        <span class="material-icons-round separator" aria-hidden="true" translate="no">chevron_right</span>
                         <span class="current">Compare</span>
                     </div>
                 </div>
-                <div class="actions" style="display: flex; gap: 12px;">
-                    <button class="btn-contained tooltip" id="share-comparison" title="Copy share link" style="display: flex; align-items: center; gap: 8px; padding: 0 20px; height: 40px; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); background-color: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); font-size: 14px; font-weight: 500; border: none; cursor: pointer;">
-                        <span class="material-icons-round" style="font-size: 18px;">share</span>
+                <div class="actions">
+                    <button class="btn-contained tooltip" id="share-comparison" title="Copy share link">
+                        <span class="material-icons-round" aria-hidden="true" translate="no">share</span>
                         Share
                     </button>
-                    <button class="btn-contained" data-action="openSettings" style="display: flex; align-items: center; gap: 8px; padding: 0 20px; height: 40px; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); background-color: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); font-size: 14px; font-weight: 500; border: none; cursor: pointer;">
-                        <span class="material-icons-round" style="font-size: 18px;">translate</span>
-                        <span class="material-icons-round" id="compare-theme-icon" style="font-size: 18px;">dark_mode</span>
+                    <button class="btn-contained" data-action="openSettings">
+                        <span class="material-icons-round" aria-hidden="true" translate="no">translate</span>
+                        <span class="material-icons-round" id="theme-icon" aria-hidden="true" translate="no">dark_mode</span>
                         <span class="lang-theme-btn-label">Language & Theme</span>
                     </button>
                 </div>
@@ -81,11 +86,12 @@
                         <div class="selector-card" id="selector-1">
                             <div class="selector-search-box">
                                 <span class="material-icons-round"
-                                    style="color: var(--md-sys-color-on-surface-variant); margin-right: 12px;">search</span>
+                                    style="color: var(--md-sys-color-on-surface-variant); margin-right: 12px;" aria-hidden="true" translate="no">search</span>
                                 <input type="text" placeholder="Search first SoC..." id="input-chip-1"
-                                    autocomplete="off">
+                                    autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+                                    role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="results-chip-1">
                             </div>
-                            <div class="autocomplete-results" id="results-chip-1"></div>
+                            <div class="autocomplete-results" id="results-chip-1" role="listbox"></div>
                             <div class="quick-picks" id="picks-chip-1"></div>
 
                             <div class="selected-chip-display" id="display-chip-1">
@@ -100,11 +106,12 @@
                         <div class="selector-card" id="selector-2">
                             <div class="selector-search-box">
                                 <span class="material-icons-round"
-                                    style="color: var(--md-sys-color-on-surface-variant); margin-right: 12px;">search</span>
+                                    style="color: var(--md-sys-color-on-surface-variant); margin-right: 12px;" aria-hidden="true" translate="no">search</span>
                                 <input type="text" placeholder="Search second SoC..." id="input-chip-2"
-                                    autocomplete="off">
+                                    autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+                                    role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="results-chip-2">
                             </div>
-                            <div class="autocomplete-results" id="results-chip-2"></div>
+                            <div class="autocomplete-results" id="results-chip-2" role="listbox"></div>
                             <div class="quick-picks" id="picks-chip-2"></div>
 
                             <div class="selected-chip-display" id="display-chip-2">
@@ -122,62 +129,7 @@
         </main>
     </div>
 
-    <!-- Settings Modal -->
-    <div class="modal-overlay" id="settings-modal">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h2 class="settings-title">Settings</h2>
-                <button class="modal-close-btn">
-                    <span class="material-icons-round">close</span>
-                </button>
-            </div>
-            <div class="modal-body">
-                <div class="setting-item">
-                    <div class="setting-info">
-                        <h3 class="lang-label">Language</h3>
-                    </div>
-                    <div class="setting-control">
-                        <select id="language-select" data-action="changeLanguage">
-                            <option value="en">English</option>
-                            <option value="vi">Tiếng Việt</option>
-                            <option value="id">Bahasa Indonesia</option>
-                            <option value="tl">Tagalog</option>
-                            <option value="km">ភាសាខ្មែរ</option>
-                            <option value="ru">Русский</option>
-                            <option value="ro">Română</option>
-                            <option value="de">Deutsch</option>
-                            <option value="hu">Magyar</option>
-                            <option value="zh_MO">简体中文</option>
-                            <option value="hi">हिन्दी</option>
-                            <option value="arz">العربية (مصر)</option>
-                            <option value="ar_SA">العربية (السعودية)</option>
-                            <option value="bg">Български</option>
-                            <option value="tr">Türkçe</option>
-                            <option value="ml">മലയാളം</option>
-                        </select>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-</div>
-
-        <!-- Changelog Modal -->
-        <div class="modal-overlay" id="changelog-modal">
-            <div class="modal-content changelog-content">
-                <div class="modal-header">
-                    <h2 class="changelog-title">Changelog</h2>
-                    <button class="modal-close-btn">
-                        <span class="material-icons-round">close</span>
-                    </button>
-                </div>
-                <div class="modal-body" id="changelog-body">
-                    <!-- Changelog entries will be rendered here by JS -->
-                </div>
-            </div>
-        </div>
-
-        <script src="script.js?v=22" defer></script>
+    <script src="script.js" defer></script>
 </body>
 
 </html>

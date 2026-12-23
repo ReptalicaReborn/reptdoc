@@ -18,7 +18,7 @@
   },
   "slc": "32 MB",
   "memory": "96-bit LPDDR5X-9600",
-  "gpu": "Apple 7-core 1620mHz (G19P)",
+  "gpu": "Apple 7-core 1620MHz (G19P)",
   "npu": "Dual 16-core Neural Engine (Gen 9)",
   "architecture": "64-bit ARMv9.x-A"
  },
@@ -251,7 +251,6 @@
  },
  {
   "name": "A12X / A12Z Bionic",
-  "binnedOf": "A12Z Bionic",
   "geekbench6": {
    "single": "1490",
    "multi": "4800"

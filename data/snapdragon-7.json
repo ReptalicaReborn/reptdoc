@@ -14,7 +14,7 @@
   "architecture": "ARMv9.2-A",
   "cpu": {
    "specs": "1x Cortex-A720 @ 2.80 GHz + 4x Cortex-A720 @ 2.40 GHz + 3x Cortex-A520 @ 1.84 GHz",
-   "l2Cache": "1x 512KB (A720) + 4x 256KB (A720) + 1x 512KB (2x A520) + 1x 256KB (A520) ",
+   "l2Cache": "1x 512KB (A720) + 4x 256KB (A720) + 1x 512KB (2x A520) + 1x 256KB (A520)",
    "l3Cache": "3MB"
   },
   "slc": "unknown",
@@ -239,7 +239,7 @@
    "l3Cache": "2 MB"
   },
   "slc": "N/A",
-  "gpu": "Adreno 642L (719mHz)",
+  "gpu": "Adreno 642L (719MHz)",
   "npu": "Hexagon 770",
   "modem": "Snapdragon X53 5G",
   "dsp": "Hexagon 770",

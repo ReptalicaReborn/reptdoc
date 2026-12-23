@@ -50,7 +50,7 @@
   },
   "slc": "N/A",
   "gpu": "ARM Mali-G51 MP4 (1 GHz)",
-  "npu": "None",
+  "npu": "N/A",
   "modem": "Balong 4G LTE Cat.12/13",
   "memory": "16-bits Dual-channel LPDDR4"
  }

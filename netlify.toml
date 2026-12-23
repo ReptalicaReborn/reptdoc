@@ -1,0 +1,42 @@
+# Netlify builds the site on every deploy. To work on it locally, no build is needed.
+[build]
+  command = "node scripts/build.mjs"
+  publish = "dist"
+
+[functions]
+  # Read from disk by netlify/functions/compare-card.mjs
+  included_files = ["data/*.json", "assets/og/*"]
+
+# The build links these with ?v=<hash of the contents>, so browsers never need to re-check them
+[[headers]]
+  for = "/style.css"
+  values = { Cache-Control = "public, max-age=31536000, immutable" }
+[[headers]]
+  for = "/script.js"
+  values = { Cache-Control = "public, max-age=31536000, immutable" }
+[[headers]]
+  for = "/theme.js"
+  values = { Cache-Control = "public, max-age=31536000, immutable" }
+[[headers]]
+  for = "/data/bundle.json"
+  values = { Cache-Control = "public, max-age=31536000, immutable" }
+[[headers]]
+  for = "/locales/*"
+  values = { Cache-Control = "public, max-age=31536000, immutable" }
+[[headers]]
+  for = "/assets/fonts/*"
+  values = { Cache-Control = "public, max-age=31536000, immutable" }
+
+# Images keep the same address when they change: use the saved copy, refresh it in the background
+[[headers]]
+  for = "/assets/dieshots/*"
+  values = { Cache-Control = "public, max-age=86400, stale-while-revalidate=2592000" }
+[[headers]]
+  for = "/assets/flags/*"
+  values = { Cache-Control = "public, max-age=86400, stale-while-revalidate=2592000" }
+[[headers]]
+  for = "/assets/logos/*"
+  values = { Cache-Control = "public, max-age=86400, stale-while-revalidate=2592000" }
+[[headers]]
+  for = "/*.png"
+  values = { Cache-Control = "public, max-age=86400, stale-while-revalidate=2592000" }

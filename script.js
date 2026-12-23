@@ -5,6 +5,31 @@ function escapeHtml(str) {
     return s.replace(/[&<>"'/]/g, c => map[c]);
 }
 
+// Filled in by scripts/build.mjs on the deployed site. Empty when running straight from the
+// repo, where everything loads from the individual files instead.
+const BUILD = typeof __BUILD__ === 'undefined' ? {} : __BUILD__;
+
+async function fetchJson(path) {
+    const response = await fetch(path);
+    if (!response.ok) throw new Error(`Failed to load ${path}`);
+    return response.json();
+}
+
+// Contents of data/<name>.json. The deployed site has them all in one file.
+let dataBundlePromise = null;
+async function loadData(name) {
+    if (!BUILD.data) return fetchJson(`data/${name}.json`);
+    if (!dataBundlePromise) {
+        dataBundlePromise = fetchJson(BUILD.data).catch(err => {
+            dataBundlePromise = null; // retry on the next request
+            throw err;
+        });
+    }
+    const bundle = await dataBundlePromise;
+    if (!bundle[name]) throw new Error(`No data for ${name}`);
+    return bundle[name];
+}
+
 
 
 
@@ -107,11 +132,17 @@ function getNestedValue(obj, path) {
     return (val !== undefined && val !== null) ? val : '-';
 }
 
+const UNKNOWN_VALUES = ['unknown', 'unspecified', 'not specified'];
+
+function isEmptySpecValue(v) {
+    return !v || ['-', 'n/a', ...UNKNOWN_VALUES].includes(String(v).trim().toLowerCase());
+}
+
 function formatValue(val) {
     if (!val) return val;
     let text = String(val);
-    const lower = text.toLowerCase();
-    if (lower === 'unknown') return t('value_unknown');
+    const lower = text.trim().toLowerCase();
+    if (UNKNOWN_VALUES.includes(lower)) return t('value_unknown');
     if (lower === 'n/a') return t('value_na');
 
     // Dynamically translate the word "cluster"
@@ -250,9 +281,9 @@ function formatCacheSpec(value) {
 
 const CACHE_KEYS = ['cpu.l2Cache', 'cpu.l3Cache', 'slc'];
 
-// Current active series
-let currentSeries = 'a-series';
-let isWelcomeState = false; // Will be set to true on load if renderWelcomePage is called
+// The series that's open, or null for the home page. A search doesn't change it,
+// so clearing the search goes back to where you were.
+let currentSeries = null;
 
 // Pre-computed lowercase cache for search performance
 const _lcCache = new Map();
@@ -283,185 +314,131 @@ window.toggleGpuBenchmark = function () {
 
 let _cardVariants = {};
 
-function renderTable(dataRaw, isSearch, fullData) {
+// The chip a card is showing right now (binned variants share one card)
+function shownChip(card) {
+    const active = card.querySelector('.variant-chip.active');
+    return (_cardVariants[card.id] || [])[active ? parseInt(active.dataset.variantIndex) : 0];
+}
+
+const cpuSpecs = chip => (chip.cpu && chip.cpu.specs) || (typeof chip.cpu === 'string' ? chip.cpu : '');
+
+// The line under the chip's name
+function cardSubtitle(chip) {
+    const partNumberOnly = ['MediaTek', 'HiSilicon', 'Unisoc'].includes(chip.manufacturer);
+    return formatValue(chip.partNumber || (!partNumberOnly && chip.codename) || 'N/A');
+}
+
+const compareLink = chip => `compare.html?chip=${encodeURIComponent(chip.name)}`;
+
+function renderQuickSpecs(chip) {
+    // Release and process sit side by side, so they show even when unknown
+    const tiles = [
+        [t('mobile_release'), formatValue(chip.releaseDate || 'unknown')],
+        [t('mobile_process'), formatValue(chip.process || 'unknown')]
+    ];
+    if (!isEmptySpecValue(cpuSpecs(chip))) tiles.push(['CPU', formatCpuSpecs(cpuSpecs(chip)), ' card-quick-spec-cpu']);
+    if (!isEmptySpecValue(chip.gpu)) tiles.push(['GPU', formatGpuSpec(chip.gpu), ' card-quick-spec-cpu']);
+    return tiles.map(([label, value, className = '']) => `
+        <div class="card-quick-spec-row${className}">
+            <span class="card-quick-spec-label">${label}</span>
+            <span class="card-quick-spec-value">${value}</span>
+        </div>`).join('');
+}
+
+// Show chips as cards, with binned variants on their main chip's card. For a search, `matches`
+// says which of the chips to show and how well each one fits (see findChips).
+function renderTable(chips, matches) {
     const container = document.getElementById('soc-table-container');
     _cardVariants = {};
 
-    const variantGroups = {};
-    let renderData;
     // Follow binnedOf up to the top chip in the same series (Kirin 8000S -> 8020; the 8020's own
     // base, the 9010S, lives in another series so the 8020 heads its card). A chip whose base
     // isn't in the series, or that sits in a binnedOf loop, is its own base.
-    const baseResolver = pool => {
-        const sameSeries = (a, b) => a.seriesKey === b.seriesKey;
-        return chip => {
-            const visited = new Set([chip]);
-            let base = chip;
-            while (base.binnedOf) {
-                const parent = pool.find(c => c.name === base.binnedOf && sameSeries(c, base));
-                if (!parent) break;
-                if (visited.has(parent)) return chip;
-                visited.add(parent);
-                base = parent;
-            }
-            return base;
-        };
+    const mainChip = chip => {
+        const visited = new Set([chip]);
+        let base = chip;
+        while (base.binnedOf) {
+            const parent = chips.find(c => c.name === base.binnedOf && c.seriesKey === base.seriesKey);
+            if (!parent) break;
+            if (visited.has(parent)) return chip;
+            visited.add(parent);
+            base = parent;
+        }
+        return base;
     };
-    if (isSearch) {
-        // Group matches under their base chip so binned variants stay reachable
-        const pool = fullData || dataRaw;
-        const baseOf = baseResolver(pool);
-        const seen = new Set();
-        renderData = [];
-        dataRaw.forEach(chip => {
-            const base = baseOf(chip);
-            if (seen.has(base)) return;
-            seen.add(base);
-            renderData.push(base);
-            variantGroups[base.name + '\u0000' + (base.seriesKey || '')] =
-                pool.filter(c => c !== base && baseOf(c) === base);
-        });
+    const families = new Map(); // main chip -> [main chip, ...variants]
+    chips.forEach(chip => { if (mainChip(chip) === chip) families.set(chip, [chip]); });
+    chips.forEach(chip => { if (!families.has(chip)) families.get(mainChip(chip)).push(chip); });
+
+    let cards = [...families.values()].map(family => ({ family, shown: family[0] }));
+    if (matches) {
+        // Best match first, and each card opens on the variant that was searched for
+        const rank = chip => matches.get(chip);
+        cards = cards
+            .map(({ family }) => ({ family, shown: family.filter(c => matches.has(c)).sort((a, b) => rank(a) - rank(b))[0] }))
+            .filter(card => card.shown)
+            .sort((a, b) => rank(a.shown) - rank(b.shown) || b.shown.released - a.shown.released);
     } else {
-        const baseOf = baseResolver(dataRaw);
-        renderData = [];
-        dataRaw.forEach(chip => {
-            const base = baseOf(chip);
-            if (!variantGroups[base.name]) variantGroups[base.name] = [];
-            if (base === chip) renderData.push(chip);
-            else variantGroups[base.name].push(chip);
-        });
+        cards.sort((a, b) => b.shown.released - a.shown.released);
     }
 
-    // Sort the data by releaseDate descending (newest first)
-    renderData.sort((a, b) => {
-        const dateA = a.releaseDate || '';
-        const dateB = b.releaseDate || '';
+    const heading = `<h1 class="visually-hidden">${matches ? t('search_results') : seriesDataMap[currentSeries].label}</h1>`;
+    const status = document.getElementById('search-status');
+    if (status) status.textContent = !matches ? '' : cards.length ? `${t('search_results')}: ${cards.length}` : t('no_chips_found');
 
-        const nullish = ['N/A', 'Unknown', ''];
-        const aIsNull = nullish.includes(dateA);
-        const bIsNull = nullish.includes(dateB);
-
-        if (aIsNull && bIsNull) return 0;
-        if (aIsNull) return -1;
-        if (bIsNull) return 1;
-
-        return dateB.localeCompare(dateA);
-    });
-
-    if (renderData.length === 0) {
+    if (cards.length === 0) {
         container.innerHTML = `
+            ${heading}
             <div style="padding: 40px; text-align: center; color: var(--md-sys-color-on-surface-variant);">
-                <span class="material-icons-round" style="font-size: 48px; opacity: 0.5;">search_off</span>
+                <span class="material-icons-round" style="font-size: 48px; opacity: 0.5;" aria-hidden="true" translate="no">search_off</span>
                 <p style="margin-top: 16px; font-size: 16px;">${t('no_chips_found')}</p>
             </div>
         `;
         return;
     }
 
-    const getBrandLogoHtml = getBrandLogoGlobal;
-    const manufacturer = seriesDataMap[currentSeries].manufacturer;
-
-    let gridHtml = '<div class="chip-grid">';
-
-    renderData.forEach((chip, index) => {
-        const variants = isSearch ? (variantGroups[chip.name + '\u0000' + (chip.seriesKey || '')] || []) : (variantGroups[chip.name] || []);
-        const allChips = [chip, ...variants];
-        const hasVariants = variants.length > 0;
-        _cardVariants[`card-${index}`] = allChips;
-        const fileManufacturer = manufacturer === 'Global' ? chip.manufacturer : manufacturer;
-        const localLogoHtml = getBrandLogoHtml(fileManufacturer);
-
-        let iconHtml = localLogoHtml
-            ? `<div style="display: flex; align-items: center; justify-content: center; width: 100%; height: 100%;">${localLogoHtml.replace('width: 28px;', 'width: 32px;').replace('height: 28px;', 'height: 32px;')}</div>`
-            : `<span class="material-icons-round">memory</span>`;
-
-        const cpuSpec = chip.cpu ? (typeof chip.cpu === 'object' ? chip.cpu.specs : chip.cpu) : null;
-        let quickSpecsHtml = '';
-
-        const specRows = [
-            { label: t('mobile_release') || 'Release', value: chip.releaseDate, isCpu: false, isGpu: false },
-            { label: t('mobile_process') || 'Process', value: chip.process, isCpu: false, isGpu: false },
-            { label: 'CPU', value: cpuSpec, isCpu: true, isGpu: false },
-            { label: 'GPU', value: chip.gpu, isCpu: false, isGpu: true }
-        ];
-
-        let hasSpecs = false;
-        specRows.forEach(row => {
-            if (row.value && row.value !== 'N/A' && row.value !== 'Unknown') {
-                hasSpecs = true;
-                let displayValue;
-                let extraClass = '';
-                if (row.isCpu) {
-                    displayValue = formatCpuSpecs(row.value);
-                    extraClass = ' card-quick-spec-cpu';
-                } else if (row.isGpu) {
-                    displayValue = formatGpuSpec(row.value);
-                    extraClass = ' card-quick-spec-cpu';
-                } else {
-                    displayValue = escapeHtml(row.value);
-                }
-                quickSpecsHtml += `
-                    <div class="card-quick-spec-row${extraClass}">
-                        <span class="card-quick-spec-label">${row.label}</span>
-                        <span class="card-quick-spec-value">${displayValue}</span>
-                    </div>`;
-            }
-        });
-
-        let quickHtmlOut = '';
-        if (hasSpecs) {
-            quickHtmlOut = `<div class="card-quick-specs" id="card-quick-${index}">${quickSpecsHtml}</div>`;
-        }
-
-        let variantSwitcherHtml = '';
-        if (hasVariants) {
-            const variantNames = allChips.map(c => c.name);
-            variantSwitcherHtml = `
+    container.innerHTML = `${heading}<div class="chip-grid">${cards.map(({ family, shown }, index) => {
+        _cardVariants[`card-${index}`] = family;
+        const variantSwitcherHtml = family.length < 2 ? '' : `
                 <div class="variant-switcher">
-                    ${variantNames.map((vName, vi) => `
-                        <button class="variant-chip${vi === 0 ? ' active' : ''}"
+                    ${family.map((chip, vi) => `
+                        <button class="variant-chip${chip === shown ? ' active' : ''}" aria-pressed="${chip === shown}"
                                 data-action="switchVariant"
                                 data-card-id="card-${index}"
                                 data-variant-index="${vi}"
-                                title="${escapeHtml(vName)}">
-                            ${escapeHtml(vName)}
+                                title="${escapeHtml(chip.name)}">
+                            ${escapeHtml(chip.name)}
                         </button>
                     `).join('')}
-                </div>
-            `;
-        }
+                </div>`;
 
-        const cardHtml = `
-            <div class="chip-card" id="card-${index}" style="animation: fadeIn 0.4s ease both; animation-delay: ${Math.min(index, 12) * 0.04}s;" data-action="toggleCard" data-index="${index}" data-variants='${JSON.stringify(allChips.map(c => c.name)).replace(/'/g, "&#39;")}'>
+        // Only what fits on a screen fades in: animating hundreds of cards slows typing down
+        const entrance = index < 24 ? `fadeIn 0.4s ease ${Math.min(index, 12) * 0.04}s both` : 'none';
+        return `
+            <div class="chip-card" id="card-${index}" style="animation: ${entrance};" data-action="toggleCard" data-index="${index}">
                 <div class="chip-card-header">
-                    <div class="chip-card-icon">${iconHtml}</div>
+                    <div class="chip-card-icon">${getBrandLogoGlobal(shown.manufacturer, '32px')}</div>
                     <div class="chip-card-title-group">
-                        <div class="chip-card-title" id="card-title-${index}">${escapeHtml(chip.name)}</div>
-                        <div class="chip-card-subtitle tooltip-container tooltip-bottom" style="display: inline-flex; cursor: help;" id="card-subtitle-${index}">
-                            ${escapeHtml(['MediaTek', 'HiSilicon', 'Unisoc'].includes(manufacturer) ? (chip.partNumber || t('value_na')) : (chip.partNumber || chip.codename || t('value_na')))}
+                        <h2 class="chip-card-title" id="card-title-${index}">${escapeHtml(shown.name)}</h2>
+                        <div class="chip-card-subtitle tooltip-container tooltip-bottom" style="display: inline-flex; cursor: help;">
+                            <span class="chip-card-subtitle-text">${cardSubtitle(shown)}</span>
                             <div class="tooltip-content" style="font-weight: 400; text-transform: none;">${t('partNumber_desc')}</div>
                         </div>
                     </div>
-                    <button class="chip-card-compare-btn" data-action="goToCompare" data-chip="${encodeURIComponent(chip.name)}" title="${t('compare_btn') || 'Compare'}">
-                        <span class="material-icons-round">compare_arrows</span>
-                    </button>
+                    <a class="chip-card-compare-btn" data-action="followLink" href="${compareLink(shown)}" title="${t('compare_btn')}" aria-describedby="card-title-${index}">
+                        <span class="material-icons-round" aria-hidden="true" translate="no">compare_arrows</span>
+                    </a>
                 </div>
                 ${variantSwitcherHtml}
-                ${quickHtmlOut}
-                <div class="chip-card-action-bar">
-                    <span class="view-specs-text">${t('view_full_specs') || 'View full specs'}</span>
-                    <span class="material-icons-round expand-icon" id="icon-expand-${index}">expand_more</span>
-                </div>
+                <div class="card-quick-specs" id="card-quick-${index}">${renderQuickSpecs(shown)}</div>
+                <button type="button" class="chip-card-action-bar" aria-expanded="false" aria-controls="card-body-${index}" aria-describedby="card-title-${index}">
+                    <span class="view-specs-text">${t('view_full_specs')}</span>
+                    <span class="material-icons-round expand-icon" aria-hidden="true" translate="no">expand_more</span>
+                </button>
                 <div class="chip-card-body" id="card-body-${index}"></div>
             </div>
         `;
-
-        gridHtml += cardHtml;
-    });
-
-    gridHtml += '</div>';
-
-    container.innerHTML = gridHtml;
+    }).join('')}</div>`;
     hydrateDieshotBadges();
 }
 
@@ -469,9 +446,7 @@ function renderTable(dataRaw, isSearch, fullData) {
 function fillCardBody(index) {
     const body = document.getElementById(`card-body-${index}`);
     if (!body || body.dataset.filled) return;
-    const card = document.getElementById(`card-${index}`);
-    const active = card && card.querySelector('.variant-chip.active');
-    const chip = (_cardVariants[`card-${index}`] || [])[active ? parseInt(active.dataset.variantIndex) : 0];
+    const chip = shownChip(document.getElementById(`card-${index}`));
     if (!chip) return;
     body.innerHTML = generateMobileDetails(chip);
     body.dataset.filled = 'true';
@@ -487,55 +462,13 @@ window.switchVariant = function (cardId, variantIndex) {
 
     card.querySelectorAll('.variant-chip').forEach((btn, i) => {
         btn.classList.toggle('active', i === variantIndex);
+        btn.setAttribute('aria-pressed', i === variantIndex);
     });
 
-    const titleEl = card.querySelector('.chip-card-title');
-    if (titleEl) titleEl.textContent = chip.name;
-
-    const manufacturer = seriesDataMap[currentSeries].manufacturer;
-    const subtitleEl = card.querySelector('.chip-card-subtitle');
-    if (subtitleEl) {
-        const textNode = subtitleEl.childNodes[0];
-        if (textNode) textNode.textContent = ['MediaTek', 'HiSilicon', 'Unisoc'].includes(manufacturer) ? (chip.partNumber || t('value_na')) : (chip.partNumber || chip.codename || t('value_na'));
-    }
-
-    const compareBtn = card.querySelector('.chip-card-compare-btn');
-    if (compareBtn) compareBtn.dataset.chip = encodeURIComponent(chip.name);
-
-    const cpuSpec = chip.cpu ? (typeof chip.cpu === 'object' ? chip.cpu.specs : chip.cpu) : null;
-    let quickSpecsHtml = '';
-    const specRows = [
-        { label: t('mobile_release') || 'Release', value: chip.releaseDate, isCpu: false, isGpu: false },
-        { label: t('mobile_process') || 'Process', value: chip.process, isCpu: false, isGpu: false },
-        { label: 'CPU', value: cpuSpec, isCpu: true, isGpu: false },
-        { label: 'GPU', value: chip.gpu, isCpu: false, isGpu: true }
-    ];
-    let hasSpecs = false;
-    specRows.forEach(row => {
-        if (row.value && row.value !== 'N/A' && row.value !== 'Unknown') {
-            hasSpecs = true;
-            let displayValue;
-            let extraClass = '';
-            if (row.isCpu) {
-                displayValue = formatCpuSpecs(row.value);
-                extraClass = ' card-quick-spec-cpu';
-            } else if (row.isGpu) {
-                displayValue = formatGpuSpec(row.value);
-                extraClass = ' card-quick-spec-cpu';
-            } else {
-                displayValue = escapeHtml(row.value);
-            }
-            quickSpecsHtml += `
-                <div class="card-quick-spec-row${extraClass}">
-                    <span class="card-quick-spec-label">${row.label}</span>
-                    <span class="card-quick-spec-value">${displayValue}</span>
-                </div>`;
-        }
-    });
-    const quickContainer = document.getElementById(`card-quick-${chipIndex}`);
-    if (quickContainer) {
-        quickContainer.innerHTML = hasSpecs ? quickSpecsHtml : '';
-    }
+    card.querySelector('.chip-card-title').textContent = chip.name;
+    card.querySelector('.chip-card-subtitle-text').innerHTML = cardSubtitle(chip);
+    card.querySelector('.chip-card-compare-btn').href = compareLink(chip);
+    document.getElementById(`card-quick-${chipIndex}`).innerHTML = renderQuickSpecs(chip);
 
     const bodyContainer = document.getElementById(`card-body-${chipIndex}`);
     if (bodyContainer) {
@@ -545,17 +478,43 @@ window.switchVariant = function (cardId, variantIndex) {
     }
 };
 
+// ===== Windows (settings, changelog, die shots) =====
+// While one is open the page behind it can't be reached. Escape or a click outside closes it,
+// and the keyboard goes back to what opened it.
+let openWindow = null;
+let windowOpener = null;
+
+function showWindow(element, focusFirst) {
+    if (openWindow !== element) windowOpener = document.activeElement;
+    openWindow = element;
+    void element.offsetWidth; // so the transition also runs the first time
+    element.classList.add('active');
+    element.onclick = (e) => {
+        if (e.target === element) closeWindow();
+    };
+    document.querySelector('.app-container').inert = true;
+    focusFirst.focus();
+}
+
+function closeWindow() {
+    if (!openWindow) return;
+    openWindow.classList.remove('active');
+    openWindow = null;
+    document.querySelector('.app-container').inert = false;
+    if (windowOpener) windowOpener.focus();
+}
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeWindow();
+});
+
 // ===== Die shots =====
 // Images live in assets/dieshots/<id>.webp and are described in data/dieshots.json
 // (one entry per shot, listing the chips it applies to).
 let dieshotIndexPromise = null;
 function loadDieshots() {
     if (!dieshotIndexPromise) {
-        dieshotIndexPromise = fetch('data/dieshots.json')
-            .then(response => {
-                if (!response.ok) throw new Error('Failed to load data/dieshots.json');
-                return response.json();
-            })
+        dieshotIndexPromise = loadData('dieshots')
             .then(shots => {
                 const byChip = new Map();
                 const byId = new Map();
@@ -570,11 +529,17 @@ function loadDieshots() {
             })
             .catch(err => {
                 console.error(err);
+                dieshotIndexPromise = null; // retry on the next request
                 return { byChip: new Map(), byId: new Map() };
             });
     }
     return dieshotIndexPromise;
 }
+
+const dieshotUrl = shot => `assets/dieshots/${encodeURIComponent(shot.id)}.webp`;
+// The build makes the small versions, and adds each image's size so its space can be reserved
+const dieshotThumbUrl = shot => BUILD.data ? `assets/dieshots/thumbs/${encodeURIComponent(shot.id)}.webp` : dieshotUrl(shot);
+const dieshotSize = shot => shot.width ? ` width="${shot.width}" height="${shot.height}"` : '';
 
 // Fill every pending .dieshot-slot with thumbnails for its chip (or remove it if there are none)
 async function hydrateDieshots() {
@@ -592,17 +557,17 @@ async function hydrateDieshots() {
         }
         slot.style.gridColumn = '1 / -1';
         slot.innerHTML = `
-            <h4 class="dieshot-heading">${escapeHtml(t('dieshot'))}</h4>
+            <h3 class="dieshot-heading">${escapeHtml(t('dieshot'))}</h3>
             <div class="dieshot-thumbs">
                 ${shots.map(shot => `
                     <button type="button" class="dieshot-thumb" data-action="openDieshot" data-shot-id="${escapeHtml(shot.id)}">
                         <span class="dieshot-thumb-media">
-                            <img src="assets/dieshots/${encodeURIComponent(shot.id)}.webp" alt="${escapeHtml(shot.title)} die shot" loading="lazy" decoding="async">
+                            <img src="${dieshotThumbUrl(shot)}" alt="${escapeHtml(shot.title)} die shot"${dieshotSize(shot)} loading="lazy" decoding="async">
                         </span>
                         <span class="dieshot-thumb-info">
                             <span class="dieshot-thumb-title">${escapeHtml(shot.title)}</span>
                             ${shot.desc ? `<span class="dieshot-thumb-desc">${escapeHtml(shot.desc)}</span>` : ''}
-                            <span class="dieshot-thumb-hint"><span class="material-icons-round">zoom_in</span>${escapeHtml(t('dieshot_zoom'))}</span>
+                            <span class="dieshot-thumb-hint"><span class="material-icons-round" aria-hidden="true" translate="no">zoom_in</span>${escapeHtml(t('dieshot_zoom'))}</span>
                         </span>
                     </button>`).join('')}
             </div>`;
@@ -619,6 +584,9 @@ function setDieshotBadge(card, hasShots) {
     badge.className = 'material-icons-round dieshot-badge';
     badge.textContent = 'photo_camera';
     badge.title = t('dieshot_available');
+    badge.setAttribute('role', 'img');
+    badge.setAttribute('aria-label', badge.title);
+    badge.translate = false;
     header.insertBefore(badge, header.querySelector('.chip-card-compare-btn'));
 }
 
@@ -626,14 +594,13 @@ function setDieshotBadge(card, hasShots) {
 async function hydrateDieshotBadges() {
     const { byChip } = await loadDieshots();
     document.querySelectorAll('.chip-card').forEach(card => {
-        const chip = (_cardVariants[card.id] || [])[0];
+        const chip = shownChip(card);
         if (!chip) return;
         setDieshotBadge(card, byChip.has(chip.name) || (chip.binnedOf && byChip.has(chip.binnedOf)));
     });
 }
 
 // Lightbox so users can view a die shot without leaving ReptDoc
-let dieshotLastFocus = null;
 async function openDieshot(shotId) {
     const { byId } = await loadDieshots();
     const shot = byId.get(shotId);
@@ -647,36 +614,27 @@ async function openDieshot(shotId) {
         box.setAttribute('aria-modal', 'true');
         document.body.appendChild(box);
     }
+    // Show the thumbnail in the image's place until the full version has loaded
+    const reserve = shot.width ? ` style="min-width: min(${shot.width}px, 900px, 100%);"` : '';
+    const placeholder = shot.width ? ` style="background: #000 url(${dieshotThumbUrl(shot)}) center / contain no-repeat;"` : '';
     box.innerHTML = `
-        <div class="dieshot-lightbox-backdrop" data-action="closeDieshot"></div>
-        <figure class="dieshot-lightbox-figure">
-            <button type="button" class="dieshot-lightbox-close" data-action="closeDieshot" aria-label="${escapeHtml(t('close'))}">
-                <span class="material-icons-round">close</span>
+        <div class="dieshot-lightbox-backdrop" data-action="closeWindow"></div>
+        <figure class="dieshot-lightbox-figure"${reserve}>
+            <button type="button" class="dieshot-lightbox-close" data-action="closeWindow" aria-label="${escapeHtml(t('close'))}">
+                <span class="material-icons-round" aria-hidden="true" translate="no">close</span>
             </button>
-            <img src="assets/dieshots/${encodeURIComponent(shot.id)}.webp" alt="${escapeHtml(shot.title)} die shot">
+            <img src="${dieshotUrl(shot)}" alt="${escapeHtml(shot.title)} die shot"${dieshotSize(shot)}${placeholder}>
             <figcaption>
                 <div class="dieshot-lightbox-title">${escapeHtml(shot.title)}</div>
                 <div class="dieshot-lightbox-brand">${escapeHtml(shot.brand)}</div>
                 <p>${escapeHtml(shot.desc)}</p>
             </figcaption>
         </figure>`;
+    const image = box.querySelector('figure img');
+    image.addEventListener('load', () => { image.style.backgroundImage = 'none'; }, { once: true });
     box.setAttribute('aria-label', `${shot.title} ${t('dieshot')}`);
-    dieshotLastFocus = document.activeElement;
-    // Next frame so the transition runs
-    requestAnimationFrame(() => box.classList.add('active'));
-    box.querySelector('.dieshot-lightbox-close').focus();
+    showWindow(box, box.querySelector('.dieshot-lightbox-close'));
 }
-
-function closeDieshot() {
-    const box = document.getElementById('dieshot-lightbox');
-    if (!box) return;
-    box.classList.remove('active');
-    if (dieshotLastFocus && dieshotLastFocus.focus) dieshotLastFocus.focus();
-}
-
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeDieshot();
-});
 
 function generateMobileDetails(chip) {
     // Filled in by hydrateDieshots() once data/dieshots.json has loaded
@@ -686,14 +644,11 @@ function generateMobileDetails(chip) {
     tableStructure.forEach(group => {
         if (group.category === "category_benchmarks") return;
         const hideConn = ['m-series', 'a-series', 'tensor', 'snapdragon-x', 'exynos-5', 'exynos-4', 'exynos-3'];
-        if (group.category === "category_connectivity" && hideConn.includes(currentSeries)) return;
+        if (group.category === "category_connectivity" && hideConn.includes(chip.seriesKey)) return;
 
         const visibleRows = group.rows.filter(row => {
             const val = getNestedValue(chip, row.key);
-            let activeManufacturer = seriesDataMap[currentSeries].manufacturer;
-            if (activeManufacturer === 'Global') activeManufacturer = chip.manufacturer || 'Global';
-
-            const isKirinHidden = (row.key === 'dsp' || row.key === 'codename') && activeManufacturer === 'HiSilicon';
+            const isKirinHidden = (row.key === 'dsp' || row.key === 'codename') && chip.manufacturer === 'HiSilicon';
             // Part number is already in the card header
             return val && val !== '-' && val !== 'N/A' && !duplicateKeys.includes(row.key) && row.key !== 'partNumber' && !isKirinHidden;
         });
@@ -701,7 +656,7 @@ function generateMobileDetails(chip) {
         if (visibleRows.length === 0) return;
 
         html += `<div style="grid-column: 1 / -1; margin-top: 12px; margin-bottom: 4px;">
-            <h4 style="font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--md-sys-color-primary);">${t(group.category)}</h4>
+            <h3 style="font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--md-sys-color-primary);">${t(group.category)}</h3>
         </div>`;
 
         visibleRows.forEach(row => {
@@ -729,25 +684,14 @@ window.toggleCardDetails = function (index) {
     const card = document.getElementById(`card-${index}`);
     if (!card) return;
 
-    const isExpanded = card.classList.contains('expanded');
-
-    // Accordion: Close all other cards in the same grid
-    const container = card.closest('.chip-grid');
-    if (container) {
-        container.querySelectorAll('.chip-card').forEach(otherCard => {
-            if (otherCard !== card) {
-                otherCard.classList.remove('expanded');
-            }
-        });
-    }
-
-    // Toggle current card
-    if (!isExpanded) fillCardBody(index);
-    if (isExpanded) {
-        card.classList.remove('expanded');
-    } else {
-        card.classList.add('expanded');
-    }
+    const open = !card.classList.contains('expanded');
+    if (open) fillCardBody(index);
+    // Only one card is open at a time
+    document.querySelectorAll('.chip-card').forEach(other => {
+        const expanded = other === card && open;
+        other.classList.toggle('expanded', expanded);
+        other.querySelector('.chip-card-action-bar').setAttribute('aria-expanded', expanded);
+    });
 };
 
 // Dropdown Toggle Logic
@@ -758,15 +702,14 @@ window.toggleNavGroup = function (header) {
 };
 
 // Update breadcrumb text
-// Update breadcrumb text
 function updateBreadcrumb(manufacturer, seriesName) {
     const breadcrumbs = document.querySelector('.breadcrumbs');
     if (breadcrumbs) {
         breadcrumbs.innerHTML = `
-            <a href="#" data-action="renderWelcome" style="text-decoration: none; color: inherit;">${t('home')}</a>
-            <span class="material-icons-round separator">chevron_right</span>
+            <a href="index.html" data-action="openHome" style="text-decoration: none; color: inherit;">${t('home')}</a>
+            <span class="material-icons-round separator" aria-hidden="true" translate="no">chevron_right</span>
             <span>${manufacturer}</span>
-            <span class="material-icons-round separator">chevron_right</span>
+            <span class="material-icons-round separator" aria-hidden="true" translate="no">chevron_right</span>
             <span class="current">${seriesName}</span>
         `;
     }
@@ -777,6 +720,43 @@ function updateBreadcrumb(manufacturer, seriesName) {
 
 
 const changelogData = [
+    {
+        version: 'v1.3 "Godspeed"',
+        date: "2026-12-23",
+        changes: {
+            en: [
+                "ReptDoc is a lot faster: compare links open up to 3x quicker, and pages you've been to before show up almost instantly",
+                "Google Sans across the whole site and the embed cards, so Vietnamese letters finally match the rest of the text",
+                "Every series has its own link now, so reload, the back button and sharing all work",
+                "Smarter search: the best match comes first, and it gets part numbers (SM8750) and lazy typing like \"8gen3\"",
+                "Link embeds show up quicker and work the same from every ReptDoc domain",
+                "ReptDoc opens in your browser's language and follows your device's light or dark mode, unless you've picked your own",
+                "Themes you can actually read: accent colours, pride titles and brand logos no longer disappear into the background",
+                "Compare page: the \"Newer\" tag only shows when it's certain, the \"Smaller\" tag no longer goes missing, and hiding identical rows hides all of them",
+                "You can get around the whole site with just a keyboard, screen readers work better, and Escape closes any window",
+                "New chips: Dimensity 9500m and 7550, Snapdragon 7s Gen 5, Helio G99+, Kirin 8000S, 8020A and 9025, plus cut-down versions of M1 to M6",
+                "Fixed the Compare button doing nothing on chips with a + in their name, like Snapdragon 8+ Gen 1",
+                "Fixed the search box and buttons running off the screen on tablets",
+                "Fixed the site being completely blank if your browser blocks cookies",
+                "Fixed a bunch of typos in the chip data"
+            ],
+            vi: [
+                "Web nhanh hơn hẳn: trang So sánh mở nhanh hơn tới 3 lần, vào lại lần sau thì gần như tức thì",
+                "Cả trang lẫn embed đều dùng Google Sans, chữ có dấu hết bị nhảy font",
+                "Mỗi dòng chip có link riêng, nên tải lại trang, nút quay lại và chia sẻ đều chạy đúng",
+                "Tìm kiếm khôn hơn: kết quả khớp nhất lên đầu, tìm được cả số hiệu chip (SM8750) lẫn kiểu gõ tắt như \"8gen3\"",
+                "Embed hiện nhanh hơn, chia sẻ từ tên miền nào cũng như nhau",
+                "Tự theo ngôn ngữ của trình duyệt và chế độ sáng/tối của máy, trừ khi bạn đã tự chọn",
+                "Chủ đề nào cũng đọc được chữ, kể cả pride ở chế độ sáng",
+                "Trang So sánh: nhãn \"Newer\" chỉ hiện khi chắc chắn, nhãn \"Smaller\" không còn bị thiếu",
+                "Dùng được cả trang chỉ với bàn phím, bấm Escape là đóng cửa sổ",
+                "Thêm chip: Dimensity 9500m và 7550, Snapdragon 7s Gen 5, Helio G99+, Kirin 8000S, 8020A và 9025, cùng các bản cắt giảm của M1 đến M6",
+                "Sửa nút So sánh không chạy với chip có dấu + trong tên, như Snapdragon 8+ Gen 1",
+                "Sửa lỗi trang trắng tinh khi trình duyệt chặn cookie, và lỗi tràn màn hình trên máy tính bảng",
+                "Sửa một đống lỗi chính tả trong dữ liệu chip"
+            ],
+        }
+    },
     {
         version: 'v1.2 "Emberthorn"',
         date: "2026-10-14",
@@ -1058,41 +1038,43 @@ const changelogData = [
     }
 ];
 
-let currentLang = localStorage.getItem('reptdoc_lang');
-if (!currentLang) {
-    const userLang = navigator.language || navigator.userLanguage;
-    if (userLang.startsWith('vi')) currentLang = 'vi';
-    else if (userLang.startsWith('tl') || userLang.startsWith('fil')) currentLang = 'tl';
-    else if (userLang.startsWith('id')) currentLang = 'id';
-    else if (userLang.startsWith('hu')) currentLang = 'hu';
-    else if (userLang.startsWith('zh')) currentLang = 'zh_MO';
-    else if (userLang.startsWith('hi')) currentLang = 'hi';
-    else if (userLang.startsWith('tr')) currentLang = 'tr';
-    else if (userLang.startsWith('ml')) currentLang = 'ml';
-    else currentLang = 'en';
+// The site's language for each browser language
+const BROWSER_LANGUAGES = {
+    en: 'en', vi: 'vi', tl: 'tl', fil: 'tl', id: 'id', hu: 'hu', zh: 'zh_MO', hi: 'hi', tr: 'tr', ml: 'ml',
+    ru: 'ru', de: 'de', pl: 'pl', ro: 'ro', bg: 'bg', km: 'km', ar: 'ar_SA', arz: 'arz', 'ar-eg': 'arz'
+};
+
+// The first of the browser's languages that the site has
+function detectLanguage() {
+    for (const tag of navigator.languages || [navigator.language]) {
+        const lower = tag.toLowerCase();
+        const lang = BROWSER_LANGUAGES[lower] || BROWSER_LANGUAGES[lower.split('-')[0]];
+        if (lang) return lang;
+    }
+    return 'en';
 }
+
+let currentLang = localStorage.getItem('reptdoc_lang') || detectLanguage();
+
+// How browsers and screen readers write the site's languages, where that's different
+const LANGUAGE_TAGS = { zh_MO: 'zh-Hans', ar_SA: 'ar-SA', arz: 'ar-EG', 'de@informal': 'de' };
+const languageTag = lang => LANGUAGE_TAGS[lang] || lang;
 
 let loadedTranslations = {};
 
 async function loadLocales() {
-    // Always load English as the base so untranslated keys fall back to it
+    const load = lang => fetchJson(BUILD.version ? `locales/${lang}.json?v=${BUILD.version}` : `locales/${lang}.json`)
+        .catch(e => {
+            console.error('Failed to load locale:', e);
+            return {};
+        });
+    // English is always the base so untranslated keys fall back to it
     // instead of showing the raw key.
-    let base = {};
-    try {
-        const enResponse = await fetch('locales/en.json');
-        if (enResponse.ok) base = await enResponse.json();
-    } catch (e) {
-        console.error('Failed to load fallback locale:', e);
-    }
-    loadedTranslations = base;
-    if (currentLang === 'en') return;
-    try {
-        const response = await fetch(`locales/${currentLang}.json`);
-        if (!response.ok) throw new Error('Locale not found');
-        loadedTranslations = Object.assign({}, base, await response.json());
-    } catch (e) {
-        console.error('Failed to load locale:', e);
-    }
+    const [base, translated] = await Promise.all([
+        BUILD.en || load('en'),
+        currentLang === 'en' ? {} : load(currentLang)
+    ]);
+    loadedTranslations = Object.assign({}, base, translated);
 }
 
 function t(key) {
@@ -1141,25 +1123,25 @@ const seriesDataMap = {
     'tensor': { data: [], manufacturer: 'Google', label: 'Google Tensors' },
     'loongson-3a': { data: [], manufacturer: 'Loongson', label: '3A Series' },
     'unisoc': { data: [], manufacturer: 'Unisoc', label: 'Unisoc' },
-    'xiaomi': { data: [], manufacturer: 'Xiaomi', label: 'Xiaomi' },
-    'global': { data: [], manufacturer: 'Global', label: 'Search Results' }
+    'xiaomi': { data: [], manufacturer: 'Xiaomi', label: 'Xiaomi' }
 };
 
 // Chip data lives in data/<series>.json and is fetched on demand.
 const seriesLoadPromises = {};
 function loadSeries(key) {
     const info = seriesDataMap[key];
-    if (!info || key === 'global' || info.loaded) return Promise.resolve();
+    if (!info || info.loaded) return Promise.resolve();
     if (!seriesLoadPromises[key]) {
-        seriesLoadPromises[key] = fetch(`data/${key}.json`)
-            .then(response => {
-                if (!response.ok) throw new Error(`Failed to load data/${key}.json`);
-                return response.json();
-            })
+        seriesLoadPromises[key] = loadData(key)
             .then(chips => {
-                info.data = chips;
+                // For sorting: a chip without a date goes next to the one above it in the file.
+                // At the top of the file nothing is above it, so unreleased chips come first.
+                let released = 1e6;
+                info.data = chips.map(chip => {
+                    released = releaseMonths(chip.releaseDate)?.[0] ?? released;
+                    return { ...chip, manufacturer: info.manufacturer, seriesKey: key, released };
+                });
                 info.loaded = true;
-                if (window._invalidateGlobalSearchCache) window._invalidateGlobalSearchCache();
             })
             .catch(err => {
                 delete seriesLoadPromises[key];
@@ -1173,12 +1155,14 @@ function loadAllSeries() {
     return Promise.all(Object.keys(seriesDataMap).map(loadSeries));
 }
 
+const allChips = () => Object.values(seriesDataMap).flatMap(info => info.data);
+
 // Language Initialization
 function initLang() {
-    // Apply Language-Specific Classes for Smart Typography (e.g. Inter for RU/ARZ)
+    // Apply Language-Specific Classes for Smart Typography (e.g. Cyrillic for RU, see style.css)
     document.body.className = document.body.className.replace(/\blang-\S+/g, '');
     document.body.classList.add(`lang-${currentLang}`);
-    document.documentElement.lang = currentLang;
+    document.documentElement.lang = languageTag(currentLang);
 
     // Translate Page Title
     if (document.title.includes('Compare') || document.title.includes('So sánh')) {
@@ -1231,6 +1215,8 @@ function initLang() {
     if (compareDesc) compareDesc.textContent = t('compare_desc');
 
     // Breadcrumbs on compare page
+    const breadcrumbHome = document.querySelector('.breadcrumbs a[href="index.html"]');
+    if (breadcrumbHome) breadcrumbHome.textContent = t('home');
     const breadcrumbCurrent = document.querySelector('.breadcrumbs .current');
     if (breadcrumbCurrent && document.getElementById('comparison-container')) {
         breadcrumbCurrent.textContent = t('compare_breadcrumb');
@@ -1320,8 +1306,9 @@ function showSettingsModal() {
     }
 
     // Get saved accent color or default
-    const savedAccent = localStorage.getItem('reptdoc_accent') || '#E6C275';
-    const isAccentEnabled = localStorage.getItem('reptdoc_accent_enabled') === 'true';
+    const currentAccent = () => isTransPrideOn() ? 'trans-pride' : localStorage.getItem('reptdoc_accent') || '';
+    const savedAccent = currentAccent() || '#E6C275';
+    const isAccentEnabled = isTransPrideOn() || localStorage.getItem('reptdoc_accent_enabled') === 'true';
     const isLightMode = document.body.classList.contains('light-mode');
     const themePref = getThemePreference();
     const pridePresets = getPrideAccentPresets();
@@ -1364,36 +1351,36 @@ function showSettingsModal() {
         <button type="button" class="mode-option${active ? ' active' : ''}" data-mode="${mode}" role="radio" aria-checked="${active}">
             ${mode === 'system' ? `<span class="mode-preview mode-preview-system" aria-hidden="true">${modePreview('dark')}${modePreview('light')}</span>` : modePreview(mode)}
             <span class="mode-option-label">
-                <span class="material-icons-round">${modeIcons[mode]}</span>
+                <span class="material-icons-round" aria-hidden="true" translate="no">${modeIcons[mode]}</span>
                 <span class="mode-option-name">${escapeHtml(t(`${mode}_mode`))}</span>
-                <span class="material-icons-round mode-option-check">check_circle</span>
+                <span class="material-icons-round mode-option-check" aria-hidden="true" translate="no">check_circle</span>
             </span>
         </button>`;
 
     const swatch = ([value, label, background], extraClass) => `
-        <button type="button" class="accent-preset${extraClass || ''}" data-color="${value}" style="background: ${background};" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" aria-pressed="false">
-            <span class="material-icons-round accent-preset-check" aria-hidden="true">check</span>
+        <button type="button" class="accent-preset${extraClass || ''}" data-color="${value}" style="background: ${background};" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" aria-pressed="false" ${isAccentEnabled ? '' : 'disabled'}>
+            <span class="material-icons-round accent-preset-check" aria-hidden="true" translate="no">check</span>
         </button>`;
 
     modal.innerHTML = `
         <div class="modal-content settings-content" role="dialog" aria-modal="true" aria-labelledby="settings-title">
             <div class="modal-header settings-header">
                 <div class="settings-heading">
-                    <span class="material-icons-round settings-heading-icon" aria-hidden="true">tune</span>
+                    <span class="material-icons-round settings-heading-icon" aria-hidden="true" translate="no">tune</span>
                     <div>
                         <h2 id="settings-title">${escapeHtml(t('settings'))}</h2>
                         <p class="settings-subtitle">${escapeHtml(t('lang_theme_btn'))}</p>
                     </div>
                 </div>
-                <button class="btn-icon modal-close-btn" data-action="closeSettings" aria-label="${escapeHtml(t('close'))}">
-                    <span class="material-icons-round">close</span>
+                <button class="btn-icon modal-close-btn" data-action="closeWindow" aria-label="${escapeHtml(t('close'))}">
+                    <span class="material-icons-round" aria-hidden="true" translate="no">close</span>
                 </button>
             </div>
             <div class="modal-body settings-body">
                 ${transDateLabel ? `<div class="settings-banner"><span class="settings-banner-flag" style="background: ${TRANS_FLAG_GRADIENT};"></span>${transDateLabel}</div>` : ''}
 
                 <section class="settings-section">
-                    <h3 class="settings-section-title"><span class="material-icons-round" aria-hidden="true">contrast</span>${escapeHtml(t('theme_title'))}</h3>
+                    <h3 class="settings-section-title"><span class="material-icons-round" aria-hidden="true" translate="no">contrast</span>${escapeHtml(t('theme_title'))}</h3>
                     <div class="mode-picker" role="radiogroup" aria-label="${escapeHtml(t('theme_title'))}">
                         ${modeOption('system', themePref === 'system')}
                         ${modeOption('dark', themePref === 'dark')}
@@ -1404,7 +1391,7 @@ function showSettingsModal() {
                 <section class="settings-section">
                     <div class="settings-section-row">
                         <div>
-                            <h3 class="settings-section-title"><span class="material-icons-round" aria-hidden="true">palette</span>${escapeHtml(t('accent_color'))}</h3>
+                            <h3 class="settings-section-title"><span class="material-icons-round" aria-hidden="true" translate="no">palette</span>${escapeHtml(t('accent_color'))}</h3>
                             <p class="setting-desc">${escapeHtml(t('accent_color_desc'))}</p>
                         </div>
                         <label class="toggle-switch" title="${escapeHtml(t('accent_color'))}">
@@ -1418,7 +1405,7 @@ function showSettingsModal() {
                             <label class="custom-color-picker" title="${escapeHtml(t('accent_custom'))}">
                                 <span id="accent-preview" style="background: ${pickerSwatch};"></span>
                                 <input type="color" id="accent-picker" value="${pickerValue}" ${!isAccentEnabled ? 'disabled' : ''} aria-label="${escapeHtml(t('accent_custom'))}">
-                                <span class="material-icons-round picker-icon" aria-hidden="true">colorize</span>
+                                <span class="material-icons-round picker-icon" aria-hidden="true" translate="no">colorize</span>
                             </label>
                             ${ACCENT_SOLID_PRESETS.map(p => swatch(p)).join('')}
                         </div>
@@ -1430,15 +1417,15 @@ function showSettingsModal() {
                 </section>
 
                 <section class="settings-section">
-                    <h3 class="settings-section-title"><span class="material-icons-round" aria-hidden="true">translate</span>${escapeHtml(t('language'))}</h3>
+                    <h3 class="settings-section-title"><span class="material-icons-round" aria-hidden="true" translate="no">translate</span>${escapeHtml(t('language'))}</h3>
                     <div class="lang-grid" role="radiogroup" aria-label="${escapeHtml(t('language'))}">
                         ${languages.map(([code, native, english]) => `
-                            <button type="button" class="lang-option${code === currentLang ? ' active' : ''}" data-lang="${code}" role="radio" aria-checked="${code === currentLang}" lang="${code.replace('_', '-').replace('@informal', '')}">
+                            <button type="button" class="lang-option${code === currentLang ? ' active' : ''}" data-lang="${code}" role="radio" aria-checked="${code === currentLang}" lang="${languageTag(code)}">
                                 <span class="lang-option-text">
                                     <span class="lang-option-native">${escapeHtml(native)}</span>
                                     <span class="lang-option-english">${escapeHtml(english)}</span>
                                 </span>
-                                <span class="material-icons-round lang-option-check" aria-hidden="true">check_circle</span>
+                                <span class="material-icons-round lang-option-check" aria-hidden="true" translate="no">check_circle</span>
                             </button>`).join('')}
                     </div>
                 </section>
@@ -1446,7 +1433,21 @@ function showSettingsModal() {
         </div>
     `;
 
-    modal.classList.add('active');
+    showWindow(modal, modal.querySelector('.modal-close-btn'));
+
+    // Tab goes to the chosen theme and language, the arrow keys to the others
+    modal.querySelectorAll('[role="radiogroup"]').forEach(group => {
+        const options = [...group.querySelectorAll('[role="radio"]')];
+        const reachable = option => options.forEach(o => { o.tabIndex = o === option ? 0 : -1; });
+        reachable(options.find(o => o.classList.contains('active')) || options[0]);
+        group.addEventListener('focusin', (e) => reachable(e.target));
+        group.addEventListener('keydown', (e) => {
+            const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+            if (!step) return;
+            e.preventDefault();
+            options[(options.indexOf(e.target) + step + options.length) % options.length].focus();
+        });
+    });
 
     // Theme mode tiles
     const syncModeTiles = () => {
@@ -1486,7 +1487,7 @@ function showSettingsModal() {
     // Ring the selected swatch and name it next to the "Colors" label
     const markSelectedAccent = () => {
         const enabled = accentToggle.checked;
-        const value = localStorage.getItem('reptdoc_accent') || '';
+        const value = currentAccent();
         let label = '';
         let matched = false;
         modal.querySelectorAll('.accent-preset').forEach(btn => {
@@ -1504,9 +1505,12 @@ function showSettingsModal() {
 
     accentToggle.addEventListener('change', (e) => {
         const enabled = e.target.checked;
+        // Switched on by the date, not by hand: remember it, so switching back on brings it back
+        if (!enabled && isTransPrideOn()) localStorage.setItem('reptdoc_accent', 'trans-pride');
         localStorage.setItem('reptdoc_accent_enabled', enabled);
 
         accentPicker.disabled = !enabled;
+        modal.querySelectorAll('.accent-preset').forEach(btn => { btn.disabled = !enabled; });
         accentPresets.classList.toggle('is-disabled', !enabled);
 
         if (enabled) {
@@ -1533,6 +1537,7 @@ function showSettingsModal() {
     // Handle color picker change
     accentPicker.addEventListener('input', (e) => {
         const color = e.target.value;
+        localStorage.setItem('reptdoc_accent_enabled', 'true');
         localStorage.setItem('reptdoc_accent', color);
         localStorage.setItem('reptdoc_trans_pride', 'false');
         accentPreview.style.background = color;
@@ -1545,6 +1550,7 @@ function showSettingsModal() {
     modal.querySelectorAll('.accent-preset').forEach(btn => {
         btn.addEventListener('click', () => {
             const color = btn.dataset.color;
+            localStorage.setItem('reptdoc_accent_enabled', 'true');
             localStorage.setItem('reptdoc_accent', color);
 
             if (color === 'trans-pride') {
@@ -1574,19 +1580,6 @@ function showSettingsModal() {
     });
 
     markSelectedAccent();
-
-    // Close on overlay click or Escape
-    modal.onclick = (e) => {
-        if (e.target === modal) {
-            modal.classList.remove('active');
-        }
-    };
-    if (!modal.dataset.escBound) {
-        modal.dataset.escBound = 'true';
-        document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && modal.classList.contains('active')) modal.classList.remove('active');
-        });
-    }
 }
 
 function initChangelog() {
@@ -1628,43 +1621,35 @@ function showChangelogModal() {
     changelogHtml += '</div>';
 
     modal.innerHTML = `
-        <div class="modal-content settings-content">
+        <div class="modal-content settings-content" role="dialog" aria-modal="true" aria-labelledby="changelog-title">
             <div class="modal-header">
-                <h2>${t('changelog')}</h2>
-                <button class="btn-icon modal-close-btn" data-action="closeChangelog">
-                    <span class="material-icons-round">close</span>
+                <h2 id="changelog-title">${t('changelog')}</h2>
+                <button class="btn-icon modal-close-btn" data-action="closeWindow" aria-label="${escapeHtml(t('close'))}">
+                    <span class="material-icons-round" aria-hidden="true" translate="no">close</span>
                 </button>
             </div>
-            <div class="modal-body">
+            <div class="modal-body" tabindex="0" role="region" aria-labelledby="changelog-title">
                 ${changelogHtml}
             </div>
         </div>
     `;
 
-    modal.classList.add('active');
-
-    // Close on overlay click
-    modal.onclick = (e) => {
-        if (e.target === modal) {
-            modal.classList.remove('active');
-        }
-    };
+    showWindow(modal, modal.querySelector('.modal-body')); // so the arrow keys scroll it
 }
 
 // Render Welcome Page
 function renderWelcomePage() {
-    isWelcomeState = true;
+    currentSeries = null;
     const container = document.getElementById('soc-table-container');
-
-    // Clear Active Nav State
-    document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active'));
+    document.title = t('welcome_title');
+    highlightSeries(null);
 
     // Update Breadcrumbs
     const breadcrumbs = document.querySelector('.breadcrumbs');
     if (breadcrumbs) {
         breadcrumbs.innerHTML = `
             <span>${t('home')}</span>
-            <span class="material-icons-round separator">chevron_right</span>
+            <span class="material-icons-round separator" aria-hidden="true" translate="no">chevron_right</span>
             <span class="current">${t('welcome')}</span>
         `;
     }
@@ -1677,164 +1662,220 @@ function renderWelcomePage() {
             </div>
             
             <div class="welcome-actions" style="display: flex; justify-content: center; gap: 12px; margin-bottom: 32px; flex-wrap: wrap; padding: 0 16px;">
-                <button class="btn-contained" data-action="goToComparePage" style="display: flex; align-items: center; gap: 8px; padding: 10px 24px; min-height: 44px; height: auto; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.2); white-space: normal; text-align: center; justify-content: center; flex: 0 1 auto; max-width: 100%;">
-                    <span class="material-icons-round" style="font-size: 20px; flex-shrink: 0;">compare_arrows</span>
+                <a class="btn-contained" href="compare.html" style="display: flex; align-items: center; gap: 8px; padding: 10px 24px; min-height: 44px; height: auto; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.2); white-space: normal; text-align: center; justify-content: center; flex: 0 1 auto; max-width: 100%;">
+                    <span class="material-icons-round" style="font-size: 20px; flex-shrink: 0;" aria-hidden="true" translate="no">compare_arrows</span>
                     <span style="font-weight: 600;">${t('compare_btn') || 'Compare'}</span>
-                </button>
+                </a>
                 <button class="btn-contained" data-action="openSettings" style="display: flex; align-items: center; gap: 8px; padding: 10px 24px; min-height: 44px; height: auto; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.2); white-space: normal; text-align: center; justify-content: center; flex: 0 1 auto; max-width: 100%;">
                     <div style="display: flex; gap: 2px; flex-shrink: 0;">
-                        <span class="material-icons-round" style="font-size: 20px;">translate</span>
-                        <span class="material-icons-round" style="font-size: 20px;">dark_mode</span>
+                        <span class="material-icons-round" style="font-size: 20px;" aria-hidden="true" translate="no">translate</span>
+                        <span class="material-icons-round" id="theme-icon" style="font-size: 20px;" aria-hidden="true" translate="no">dark_mode</span>
                     </div>
                     <span style="font-weight: 600;">${t('lang_theme_btn') || 'Language & Theme'}</span>
                 </button>
                 <button class="btn-contained" data-action="openChangelog" style="display: flex; align-items: center; gap: 8px; padding: 10px 24px; min-height: 44px; height: auto; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.2); white-space: normal; text-align: center; justify-content: center; flex: 0 1 auto; max-width: 100%;">
-                    <span class="material-icons-round" style="font-size: 20px; flex-shrink: 0;">history</span>
+                    <span class="material-icons-round" style="font-size: 20px; flex-shrink: 0;" aria-hidden="true" translate="no">history</span>
                     <span style="font-weight: 600;">${t('changelog') || 'Changelog'}</span>
                 </button>
             </div>
 
             <div class="welcome-credits" style="margin: 0 auto 48px; padding: 24px 32px; background: var(--md-sys-color-surface-variant); border: 2px solid var(--md-sys-color-primary); border-radius: 24px; text-align: center; max-width: 800px; box-shadow: 0 16px 40px -8px rgba(0,0,0,0.15);">
-                <h3 style="display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 22px; font-weight: 700; margin-bottom: 12px; color: var(--md-sys-color-on-surface);">
-                    <span class="material-icons-round" style="color: var(--md-sys-color-primary); font-size: 28px;">volunteer_activism</span> 
+                <h2 style="display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 22px; font-weight: 700; margin-bottom: 12px; color: var(--md-sys-color-on-surface);">
+                    <span class="material-icons-round" style="color: var(--md-sys-color-primary); font-size: 28px;" aria-hidden="true" translate="no">volunteer_activism</span> 
                     ${t('translation_credits') || 'Translation credits 💖'}
-                </h3>
+                </h2>
                 <p style="color: var(--md-sys-color-on-surface-variant); margin-bottom: 24px; font-size: 16px;">
                     ${t('translation_desc') || 'Massive thanks to our community translators! Want to help translate ReptDoc into your language?'}
                 </p>
                 <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-bottom: 28px;">
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/hu.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Magyar">
+                        <img src="assets/flags/hu.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Magyar">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Magyar</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">mackovaok (Kris)</span>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/in.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="हिन्दी">
+                        <img src="assets/flags/in.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="हिन्दी">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">हिन्दी</span>
                         <a href="https://github.com/Egapboi" target="_blank" style="color: var(--md-sys-color-on-surface-variant); text-decoration: none; display: flex; align-items: center; gap: 4px;">egapboi <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg></a>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/cn.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="简体中文">
+                        <img src="assets/flags/cn.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="简体中文">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">简体中文</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">syobe</span>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/kh.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="ភាសាខ្មែر">
+                        <img src="assets/flags/kh.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="ភាសាខ្មែر">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">ភាសាខ្មែរ</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">Kenzi</span>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/ph.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Tagalog">
+                        <img src="assets/flags/ph.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Tagalog">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Tagalog</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">Riley</span>
                     </div>
-                    <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px; cursor: pointer;" data-action="toggleBayerisch">
+                    <button type="button" style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px; height: auto; font: inherit; letter-spacing: inherit;" data-action="toggleBayerisch">
                         ${currentLang === 'de@informal' ?
             `<svg viewBox="0 0 72 72" style="width: 28px; height: 22px; border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" version="1.1" xmlns="http://www.w3.org/2000/svg">
                                 <g id="color"><rect x="5" y="17" width="62" height="38" fill="#fff"/><path transform="translate(6,18)" fill="#61B2E4" d="M 57.81375,0 L 44.5425,0 60,34.2 60,36 47.5425,36 31.27125,0 18,0 34.27125,36 21,36 9,9.45 0,7.155 0,18.9 7.72875,36 21,36 0,30.645 0,18.9 60,34.2 60,22.455 9,9.45 4.72875,0 18,0 60,10.71 60,4.8375 z"/></g>
                                 <g id="line"><path fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M67 17H5V55H67V17Z"/></g>
                             </svg>` :
-            `<img src="https://flagcdn.com/w40/de.png" width="28" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Deutsch">`
+            `<img src="assets/flags/de.png" loading="lazy" width="28" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Deutsch">`
         }
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">${currentLang === 'de@informal' ? 'Bayerisch' : 'Deutsch'}</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">SnitchPikachu</span>
-                    </div>
+                    </button>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/ro.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Română">
+                        <img src="assets/flags/ro.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Română">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Română</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">fro0st</span>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/ru.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Русский">
+                        <img src="assets/flags/ru.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Русский">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Русский</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">fro0st, MaxSpec</span>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/id.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Bahasa Indonesia">
+                        <img src="assets/flags/id.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Bahasa Indonesia">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Bahasa Indonesia</span>
                         <a href="https://bsky.app/profile/edibletomb.bsky.social" target="_blank" style="color: var(--md-sys-color-on-surface-variant); text-decoration: none; display: flex; align-items: center; gap: 4px;">edibletomb <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 600 531"><path d="m135.72 44.03c66.496 49.921 138.02 151.14 164.28 205.46 26.262-54.316 97.782-155.54 164.28-205.46 47.98-36.021 125.72-63.892 125.72 24.795 0 17.712-10.155 148.79-16.111 170.07-20.703 73.984-96.144 92.854-163.25 81.433 117.3 19.964 147.14 86.092 82.697 152.22-122.39 125.59-175.91-31.511-189.63-71.766-2.514-7.3797-3.6904-10.832-3.7077-7.8964-0.0174-2.9357-1.1937 0.51669-3.7077 7.8964-13.714 40.255-67.233 197.36-189.63 71.766-64.444-66.128-34.605-132.26 82.697-152.22-67.108 11.421-142.55-7.4491-163.25-81.433-5.9562-21.282-16.111-152.36-16.111-170.07 0-88.687 77.742-60.816 125.72-24.795z"/></svg></a>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/eg.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="العربية (مصر)">
+                        <img src="assets/flags/eg.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="العربية (مصر)">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">العربية (مصر)</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">1x0</span>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/sa.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="العربية (السعودية)">
+                        <img src="assets/flags/sa.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="العربية (السعودية)">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">العربية (السعودية)</span>
                         <a href="https://www.instagram.com/1gzzt/" target="_blank" style="color: var(--md-sys-color-on-surface-variant); text-decoration: none; display: flex; align-items: center; gap: 4px;">ryan<svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.791-4-4s1.791-4 4-4 4 1.791 4 4-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg></a>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/bg.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Български">
+                        <img src="assets/flags/bg.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Български">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Български</span>
-                        <span style="color: var(--md-sys-color-on-surface-variant); cursor: pointer; display: flex; align-items: center; gap: 4px; transition: color 0.2s;" class="hoverable-link" data-action="copyText" data-copy="dumbass.cat" data-toast="Discord copied: dumbass.cat">Lyuuu <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.29a.074.074 0 0 1 .077-.01c3.927 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .077.01c.12.098.246.196.373.29a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.874.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.078.078 0 0 0 .031-.055c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.182 0-2.156-1.085-2.156-2.419 0-1.333.956-2.419 2.156-2.419 1.21 0 2.176 1.096 2.156 2.419 0 1.334-.945 2.419-2.156 2.419zm7.974 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.419 0 1.334-.946 2.419-2.157 2.419z"/></svg></span>
+                        <button type="button" style="color: var(--md-sys-color-on-surface-variant); cursor: pointer; display: flex; align-items: center; gap: 4px; transition: color 0.2s; height: auto; padding: 0; background: none; border-radius: 4px; font: inherit; letter-spacing: inherit;" class="hoverable-link" data-action="copyText" data-copy="dumbass.cat" data-toast="Discord copied: dumbass.cat">Lyuuu <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.29a.074.074 0 0 1 .077-.01c3.927 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .077.01c.12.098.246.196.373.29a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.874.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.078.078 0 0 0 .031-.055c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.182 0-2.156-1.085-2.156-2.419 0-1.333.956-2.419 2.156-2.419 1.21 0 2.176 1.096 2.156 2.419 0 1.334-.945 2.419-2.156 2.419zm7.974 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.419 0 1.334-.946 2.419-2.157 2.419z"/></svg></button>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/tr.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Türkçe">
+                        <img src="assets/flags/tr.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Türkçe">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Türkçe</span>
-                        <span style="color: var(--md-sys-color-on-surface-variant); cursor: pointer; display: flex; align-items: center; gap: 4px; transition: color 0.2s;" class="hoverable-link" data-action="copyText" data-copy="emitra" data-toast="Discord copied: emitra">emitra <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.29a.074.074 0 0 1 .077-.01c3.927 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .077.01c.12.098.246.196.373.29a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.874.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .031-.055c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.182 0-2.156-1.085-2.156-2.419 0-1.333.956-2.419 2.156-2.419 1.21 0 2.176 1.096 2.156 2.419 0 1.334-.945 2.419-2.156 2.419zm7.974 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.419 0 1.334-.946 2.419-2.157 2.419z"/></svg></span>
+                        <button type="button" style="color: var(--md-sys-color-on-surface-variant); cursor: pointer; display: flex; align-items: center; gap: 4px; transition: color 0.2s; height: auto; padding: 0; background: none; border-radius: 4px; font: inherit; letter-spacing: inherit;" class="hoverable-link" data-action="copyText" data-copy="emitra" data-toast="Discord copied: emitra">emitra <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.29a.074.074 0 0 1 .077-.01c3.927 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .077.01c.12.098.246.196.373.29a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.874.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .031-.055c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.182 0-2.156-1.085-2.156-2.419 0-1.333.956-2.419 2.156-2.419 1.21 0 2.176 1.096 2.156 2.419 0 1.334-.945 2.419-2.156 2.419zm7.974 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.419 0 1.334-.946 2.419-2.157 2.419z"/></svg></button>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/in.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="മലയാളം">
+                        <img src="assets/flags/in.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="മലയാളം">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">മലയാളം</span>
-                        <span style="color: var(--md-sys-color-on-surface-variant); cursor: pointer; display: flex; align-items: center; gap: 4px; transition: color 0.2s;" class="hoverable-link" data-action="copyText" data-copy="daemonxyz" data-toast="Discord copied: daemonxyz">Junkler <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.29a.074.074 0 0 1 .077-.01c3.927 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .077.01c.12.098.246.196.373.29a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.874.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .031-.055c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.182 0-2.156-1.085-2.156-2.419 0-1.333.956-2.419 2.156-2.419 1.21 0 2.176 1.096 2.156 2.419 0 1.334-.945 2.419-2.156 2.419zm7.974 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.419 0 1.334-.946 2.419-2.157 2.419z"/></svg></span>
+                        <button type="button" style="color: var(--md-sys-color-on-surface-variant); cursor: pointer; display: flex; align-items: center; gap: 4px; transition: color 0.2s; height: auto; padding: 0; background: none; border-radius: 4px; font: inherit; letter-spacing: inherit;" class="hoverable-link" data-action="copyText" data-copy="daemonxyz" data-toast="Discord copied: daemonxyz">Junkler <svg style="width: 14px; height: 14px; fill: currentColor;" viewBox="0 0 24 24"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.29a.074.074 0 0 1 .077-.01c3.927 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .077.01c.12.098.246.196.373.29a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.874.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .031-.055c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.182 0-2.156-1.085-2.156-2.419 0-1.333.956-2.419 2.156-2.419 1.21 0 2.176 1.096 2.156 2.419 0 1.334-.945 2.419-2.156 2.419zm7.974 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.419 0 1.334-.946 2.419-2.157 2.419z"/></svg></button>
                     </div>
                     <div style="background: rgba(128, 128, 128, 0.1); border: 1px solid rgba(128, 128, 128, 0.2); padding: 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 12px;">
-                        <img src="https://flagcdn.com/w40/pl.png" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Polski">
+                        <img src="assets/flags/pl.png" loading="lazy" width="20" style="border-radius: 2px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" alt="Polski">
                         <span style="font-weight: 600; color: var(--md-sys-color-primary);">Polski</span>
                         <span style="color: var(--md-sys-color-on-surface-variant);">abys</span>
                     </div>
                 </div>
-                <button class="btn-contained" data-action="openExternal" data-url="https://hosted.weblate.org/projects/reptdoc/" style="margin: 0 auto; display: inline-flex; align-items: center; gap: 8px; font-size: 15px; padding: 10px 24px; border-radius: 999px;">
+                <a class="btn-contained" href="https://hosted.weblate.org/projects/reptdoc/" target="_blank" rel="noopener" style="margin: 0 auto; display: inline-flex; align-items: center; gap: 8px; font-size: 15px; padding: 10px 24px; border-radius: 999px;">
                     ${t('translation_join') || 'Join us on Weblate'}
-                    <span class="material-icons-round" style="font-size: 18px;">open_in_new</span>
-                </button>
+                    <span class="material-icons-round" style="font-size: 18px;" aria-hidden="true" translate="no">open_in_new</span>
+                </a>
             </div>
         </div>
     `;
+    window.syncThemeIcon?.();
 }
 
 // Switch series and re-render table
 async function switchSeries(series) {
-    isWelcomeState = false;
     currentSeries = series;
-
-    // Update nav item active state
-    document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active'));
-    const activeItem = document.querySelector(`.nav-item[data-series="${series}"]`);
-    if (activeItem) activeItem.classList.add('active');
-
-    // Clear search input
-    const searchInput = document.getElementById('chip-search');
-    if (searchInput) searchInput.value = '';
-
     const seriesInfo = seriesDataMap[series];
-    if (seriesInfo) {
-        updateBreadcrumb(seriesInfo.manufacturer, seriesInfo.label);
-        try {
-            await loadSeries(series);
-        } catch (e) {
-            console.error(e);
-            if (currentSeries === series) {
-                document.getElementById('soc-table-container').textContent = 'Failed to load chip data. Please try again.';
-            }
-            return;
-        }
-        // The user may have navigated elsewhere while the data was loading
-        if (currentSeries !== series || isWelcomeState) return;
-        renderTable(seriesInfo.data);
+    document.title = `ReptDoc - ${seriesInfo.label}`;
+    highlightSeries(series);
+    updateBreadcrumb(seriesInfo.manufacturer, seriesInfo.label);
+    try {
+        await loadSeries(series);
+    } catch (e) {
+        console.error(e);
+        if (currentSeries === series) showLoadError();
+        return;
+    }
+    // The user may have gone elsewhere or searched while the data was loading
+    if (currentSeries !== series || lastSearch) return;
+    renderTable(seriesInfo.data);
+}
+
+function showLoadError() {
+    document.getElementById('soc-table-container').textContent = 'Failed to load chip data. Please try again.';
+}
+
+// Mark a series in the menu, or none for the home page and search results
+function highlightSeries(series) {
+    document.querySelectorAll('.nav-item').forEach(item => {
+        const active = !!series && item.dataset.series === series;
+        item.classList.toggle('active', active);
+        if (active) item.setAttribute('aria-current', 'page');
+        else item.removeAttribute('aria-current');
+    });
+}
+
+// Every series has its own address (index.html#snapdragon-8), so reloading, going back, sharing a
+// link and opening one in a new tab all work
+function seriesFromAddress() {
+    const key = location.hash.slice(1);
+    return Object.keys(seriesDataMap).includes(key) ? key : null;
+}
+
+// Show what the address says
+function showPage() {
+    scrollToTop();
+    const series = seriesFromAddress();
+    if (series) {
+        revealInMenu(series);
+        switchSeries(series);
+    } else {
+        renderWelcomePage();
     }
 }
 
-// Code extracted to theme.js
+// Go to a series, or to the home page with null
+function openPage(series) {
+    if (series !== seriesFromAddress()) {
+        history.pushState(null, '', series ? `#${series}` : location.pathname + location.search);
+    }
+    clearSearch();
+    showPage();
+}
+
+function scrollToTop() {
+    const scroller = document.querySelector('.content-scroll-area');
+    if (scroller) scroller.scrollTop = 0;
+}
+
+// Open the menu group a series is in, for when it wasn't picked from the menu
+function revealInMenu(series) {
+    const item = document.querySelector(`.nav-item[data-series="${series}"]`);
+    const group = item && item.closest('.nav-group');
+    if (!group || group.classList.contains('expanded')) return;
+    const items = group.querySelector('.nav-group-items');
+    items.style.transition = 'none'; // so its final place is known right away
+    toggleNavGroup(group.querySelector('.nav-group-header'));
+    const menu = item.closest('.nav-menu');
+    const hidden = item.getBoundingClientRect().bottom - menu.getBoundingClientRect().bottom;
+    if (hidden > 0) menu.scrollTop += hidden + 16;
+    items.style.transition = '';
+}
+
+// Ctrl, Cmd and Shift clicks open links in a new tab or window: leave those to the browser
+const opensNewTab = e => e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
 
 // Initialize navigation
 function initNavigation() {
-    document.querySelectorAll('.nav-item[data-series]').forEach(item => {
-        item.addEventListener('click', (e) => {
+    document.querySelectorAll('.nav-item[data-series], .logo-area').forEach(link => {
+        link.addEventListener('click', (e) => {
+            if (opensNewTab(e)) return;
             e.preventDefault();
-            switchSeries(item.getAttribute('data-series'));
+            openPage(link.dataset.series || null);
         });
+    });
+    // Back, forward, or an edited address
+    window.addEventListener('popstate', () => {
+        clearSearch();
+        showPage();
     });
 
     // Nav group header toggle (replaces inline onclick="toggleNavGroup(this)")
@@ -1849,15 +1890,6 @@ function initNavigation() {
             }
         });
     });
-
-    // Make logo click go to welcome page
-    const logoArea = document.querySelector('.logo-area');
-    if (logoArea) {
-        logoArea.style.cursor = 'pointer';
-        logoArea.addEventListener('click', () => {
-            renderWelcomePage();
-        });
-    }
 }
 
 
@@ -1869,34 +1901,43 @@ function initMobileMenu() {
 
     if (!menuBtn || !sidebar) return;
 
+    const isPhone = () => window.innerWidth <= 768;
+    const isOpen = () => isPhone() ? sidebar.classList.contains('open') : !sidebar.classList.contains('collapsed');
+    const syncButton = () => menuBtn.setAttribute('aria-expanded', isOpen());
+
     function toggleMenu() {
-        if (window.innerWidth <= 768) {
+        if (isPhone()) {
             // Mobile behavior: toggle 'open' class to slide in
             sidebar.classList.toggle('open');
             if (overlay) overlay.classList.toggle('active');
+            if (isOpen()) sidebar.querySelector('.nav-menu a, .nav-menu [tabindex]').focus();
         } else {
             // Desktop behavior: toggle 'collapsed' class to hide sidebar
             sidebar.classList.toggle('collapsed');
         }
+        syncButton();
     }
 
     function closeMenu() {
-        if (window.innerWidth <= 768) {
-            sidebar.classList.remove('open');
-            if (overlay) overlay.classList.remove('active');
-        }
+        if (!isPhone() || !isOpen()) return;
+        if (sidebar.contains(document.activeElement)) menuBtn.focus();
+        sidebar.classList.remove('open');
+        if (overlay) overlay.classList.remove('active');
+        syncButton();
     }
+
+    syncButton();
+    window.addEventListener('resize', syncButton);
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeMenu();
+    });
 
     menuBtn.addEventListener('click', toggleMenu);
     if (overlay) overlay.addEventListener('click', closeMenu);
 
-    // Close sidebar when clicking any nav item (mobile UX)
-    document.querySelectorAll('.nav-item').forEach(item => {
-        item.addEventListener('click', () => {
-            if (window.innerWidth <= 768) {
-                closeMenu();
-            }
-        });
+    // Close sidebar when going anywhere from it (mobile UX)
+    sidebar.addEventListener('click', (e) => {
+        if (e.target.closest('.nav-item, .logo-area')) closeMenu();
     });
 }
 
@@ -1952,122 +1993,138 @@ function maybeEmojiRain(value) {
 }
 
 // Search Logic
+
+// The brand names people may type that aren't in the chip's name
+const BRAND_ALIASES = { Exynos: 'Samsung', HiSilicon: 'Huawei' };
+const squash = text => text.replace(/[^a-z0-9]/g, '');
+
+// Chips that match a (lowercase) search, as a Map of chip -> how well it fits, lower is better
+function findChips(query, filterBy, chips) {
+    const byName = filterBy === 'name' || filterBy === 'all';
+    const texts = chip => {
+        const found = [];
+        if (byName) found.push(chip.name, chip.codename);
+        if (filterBy === 'cpu' || filterBy === 'all') found.push(cpuSpecs(chip));
+        if (filterBy === 'gpu' || filterBy === 'all') found.push(chip.gpu);
+        return found.filter(Boolean).map(getLc);
+    };
+    // Part numbers match from their start or from their digits (SM8750: "sm87" or "8750"), or "m8"
+    // would find every Snapdragon 8
+    const partNumbers = chip => byName ? getLc(chip.partNumber).split(/[\s/,()]+/).filter(Boolean) : [];
+    const has = (chip, part) => texts(chip).some(text => text.includes(part))
+        || partNumbers(chip).some(number => number.startsWith(part) || number.replace(/^[a-z]+/, '').startsWith(part));
+
+    const words = query.split(/\s+/);
+    const isBrand = (chip, word) => byName && word.length > 1
+        && getLc(`${chip.manufacturer} ${BRAND_ALIASES[chip.manufacturer] || ''}`).split(' ').some(name => name.startsWith(word));
+    const squashed = squash(query);
+    // As typed first. If nothing has that: ignoring spaces and dashes ("8gen3"), then word by word ("apple m1")
+    const ways = [
+        chip => has(chip, query),
+        chip => squashed && texts(chip).some(text => squash(text).includes(squashed)),
+        chip => words.every(word => has(chip, word) || isBrand(chip, word))
+    ];
+    let found = [];
+    for (const way of ways) {
+        found = chips.filter(way);
+        if (found.length) break;
+    }
+
+    // 0: that's its name. In the name: 1 as whole words, 2 at the start of a word, 3 inside one. 4: found by something else
+    const rank = chip => {
+        const asked = words.filter(word => !isBrand(chip, word)).join(' ') || query;
+        const name = getLc(chip.name);
+        const names = [name, name.replace(getLc(chip.manufacturer), '').trim(), getLc(chip.codename), ...partNumbers(chip)];
+        if (names.includes(query) || names.includes(asked)) return 0;
+        const at = name.indexOf(asked);
+        if (at === -1) return 4;
+        const letter = char => /[a-z0-9]/.test(char || '');
+        if (letter(name[at - 1])) return 3;
+        return letter(name[at + asked.length]) ? 2 : 1;
+    };
+    return new Map(found.map(chip => [chip, rank(chip)]));
+}
+
+let lastSearch = ''; // what the results on screen are for, empty when there's no search
+let lastResults = '';
+function clearSearch() {
+    lastSearch = '';
+    lastResults = '';
+    document.getElementById('chip-search').value = '';
+    document.getElementById('search-status').textContent = '';
+}
+
 function initSearch() {
     const searchInput = document.getElementById('chip-search');
+    const searchFilter = document.getElementById('search-filter');
     if (!searchInput) return;
-
-    // Cache for pre-built global data (rebuilt only when series data changes)
-    let _globalDataCache = null;
-    function getGlobalData() {
-        if (_globalDataCache) return _globalDataCache;
-        const result = [];
-        Object.keys(seriesDataMap).forEach(key => {
-            if (key === 'global') return;
-            const info = seriesDataMap[key];
-            info.data.forEach(chip => {
-                result.push({ ...chip, manufacturer: info.manufacturer, seriesKey: key });
-            });
-        });
-        _globalDataCache = result;
-        return result;
-    }
-    // Invalidate global cache if series data ever changes
-    window._invalidateGlobalSearchCache = function () { _globalDataCache = null; };
-
-    let _lastQuery = '';
-    let _lastFilter = '';
-    let _lastResults = null;
-    let _debounceTimer = null;
 
     async function doSearch() {
         const query = searchInput.value.toLowerCase().trim();
         maybeEmojiRain(query);
 
-        if (isWelcomeState) {
-            if (currentSeries !== 'global') {
-                currentSeries = 'global';
-                updateBreadcrumb("ReptDoc", t('search_results'));
-                document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active'));
-            }
-        }
-
+        const filterBy = searchFilter ? searchFilter.value : 'name';
+        const search = query && `${filterBy} ${query}`;
+        if (search === lastSearch) return;
+        lastSearch = search;
         if (!query) {
-            _lastQuery = '';
-            _lastFilter = '';
-            _lastResults = null;
-            if (isWelcomeState) {
-                renderWelcomePage();
-            } else {
-                const seriesInfo = seriesDataMap[currentSeries];
-                if (seriesInfo) renderTable(seriesInfo.data);
-            }
+            clearSearch();
+            showPage();
             return;
         }
 
-        const searchFilter = document.getElementById('search-filter');
-        const filterBy = searchFilter ? searchFilter.value : 'name';
-
-        // Skip re-render if query + filter unchanged
-        if (query === _lastQuery && filterBy === _lastFilter) return;
-
-        if (currentSeries === 'global') {
-            try { await loadAllSeries(); } catch (e) { console.error(e); return; }
-            // Ignore stale results if the query changed while loading
-            if (searchInput.value.toLowerCase().trim() !== query || currentSeries !== 'global') return;
-        }
-
-        const dataToFilter = currentSeries === 'global' ? getGlobalData() : (seriesDataMap[currentSeries]?.data || []);
-
-        const filteredData = dataToFilter.filter(chip => {
-            const nameMatch = chip.name && getLc(chip.name).includes(query);
-            if (filterBy === 'name') return nameMatch || (chip.codename && getLc(chip.codename).includes(query));
-            if (filterBy === 'cpu') {
-                const cpuSpecs = chip.cpu ? (typeof chip.cpu === 'object' ? chip.cpu.specs : chip.cpu) : '';
-                return cpuSpecs && getLc(cpuSpecs).includes(query);
+        // On a series page, that series goes first. If it has no match, or on the home page, search everything.
+        let info = currentSeries && seriesDataMap[currentSeries];
+        let chips, matches;
+        try {
+            if (info) {
+                await loadSeries(currentSeries);
+                chips = info.data;
+                matches = findChips(query, filterBy, chips);
             }
-            if (filterBy === 'gpu') return chip.gpu && getLc(chip.gpu).includes(query);
-            const cpuSpecs = chip.cpu ? (typeof chip.cpu === 'object' ? chip.cpu.specs : chip.cpu) : '';
-            return nameMatch || (chip.codename && getLc(chip.codename).includes(query)) ||
-                (cpuSpecs && getLc(cpuSpecs).includes(query)) ||
-                (chip.gpu && getLc(chip.gpu).includes(query));
-        });
+            if (!info || !matches.size) {
+                await loadAllSeries();
+                info = null;
+                chips = allChips();
+                matches = findChips(query, filterBy, chips);
+            }
+        } catch (e) {
+            console.error(e);
+            if (lastSearch !== search) return;
+            lastSearch = ''; // so the same search can be tried again
+            showLoadError();
+            return;
+        }
+        if (lastSearch !== search) return; // something else was typed or opened while loading
 
-        // Sort by relevance
-        filteredData.sort((a, b) => {
-            const aName = getLc(a.name);
-            const bName = getLc(b.name);
-            if (aName === query) return -1;
-            if (bName === query) return 1;
-            const aStarts = aName.startsWith(query);
-            const bStarts = bName.startsWith(query);
-            if (aStarts && !bStarts) return -1;
-            if (bStarts && !aStarts) return 1;
-            return aName.length - bName.length;
-        });
+        // Same results as before: leave the cards alone, one may be open
+        const results = [!info, ...[...matches].map(([chip, rank]) => `${chip.seriesKey} ${chip.name} ${rank}`)].join('|');
+        if (results === lastResults) return;
+        lastResults = results;
 
-        // Skip re-render if results are identical
-        const resultKey = filteredData.map(c => c.name).join(',');
-        if (_lastResults === resultKey) return;
-
-        _lastQuery = query;
-        _lastFilter = filterBy;
-        _lastResults = resultKey;
-
-        renderTable(filteredData, true, dataToFilter);
+        updateBreadcrumb(info ? info.manufacturer : 'ReptDoc', info ? info.label : t('search_results'));
+        highlightSeries(info ? currentSeries : null);
+        renderTable(chips, matches);
+        scrollToTop();
     }
 
+    let debounceTimer = null;
     searchInput.addEventListener('input', () => {
-        clearTimeout(_debounceTimer);
-        _debounceTimer = setTimeout(doSearch, 100);
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(doSearch, 100);
     });
-
-    const searchFilter = document.getElementById('search-filter');
-    if (searchFilter) {
-        searchFilter.addEventListener('change', () => {
-            _lastQuery = '';
+    searchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && searchInput.value) {
+            searchInput.value = '';
             doSearch();
-        });
-    }
+        }
+        // Put the phone's keyboard away so the results can be seen
+        if (e.key === 'Enter' && window.matchMedia('(pointer: coarse)').matches) searchInput.blur();
+    });
+    if (searchFilter) searchFilter.addEventListener('change', doSearch);
+
+    // Browsers can fill the box back in when you return to the page
+    if (searchInput.value) doSearch();
 }
 
 /* Comparison Logic */
@@ -2077,42 +2134,30 @@ window.allChipsFlat = null; // Prepare variable
 // Global helper for logos using high-fidelity brand icons
 function getBrandLogoGlobal(manufacturer, size) {
     const iconSize = size || "28px";
-    if (!manufacturer) return `<span class="material-icons-round" style="font-size: ${iconSize}; color: var(--md-sys-color-primary);">memory</span>`;
+    if (!manufacturer) return `<span class="material-icons-round" style="font-size: ${iconSize}; color: var(--md-sys-color-primary);" aria-hidden="true" translate="no">memory</span>`;
 
     const m = manufacturer.toLowerCase().trim();
-    const simpleIconsBase = "https://cdn.simpleicons.org";
     const imgStyle = `width: ${iconSize}; height: ${iconSize}; object-fit: contain;`;
 
-    // Logos mapped to official Simple Icons / Local files
+    // Logos from Simple Icons, in assets/logos/
     const logos = {
-        'apple silicon': `<img src="${simpleIconsBase}/apple/white" alt="Apple" style="${imgStyle}" class="brand-logo-apple">`,
-        'qualcomm': `<img src="${simpleIconsBase}/qualcomm/E2E2E2" alt="Qualcomm" style="${imgStyle}">`,
-        'mediatek': `<img src="${simpleIconsBase}/mediatek/color" alt="MediaTek" style="${imgStyle}">`,
-        'exynos': `<img src="${simpleIconsBase}/samsung/1428A0" alt="Samsung" style="${imgStyle}">`,
+        'apple silicon': `<img src="assets/logos/apple.svg" alt="Apple" style="${imgStyle}" class="brand-logo-apple">`,
+        'qualcomm': `<img src="assets/logos/qualcomm.svg" alt="Qualcomm" style="${imgStyle}" class="brand-logo-qualcomm">`,
+        'mediatek': `<img src="assets/logos/mediatek.svg" alt="MediaTek" style="${imgStyle}">`,
+        'exynos': `<img src="assets/logos/samsung.svg" alt="Samsung" style="${imgStyle}" class="brand-logo-samsung">`,
         'google': `<svg viewBox="0 0 24 24" style="width: ${iconSize}; height: ${iconSize};" xmlns="http://www.w3.org/2000/svg"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg>`,
-        'unisoc': `<img src="unisoc-logo.png" alt="Unisoc" style="${imgStyle}">`,
-        'xiaomi': `<img src="${simpleIconsBase}/xiaomi/FF6900" alt="Xiaomi" style="${imgStyle}">`,
-        'hisilicon': `<img src="${simpleIconsBase}/huawei/C20E1A" alt="HiSilicon" style="${imgStyle}">`
+        'unisoc': `<img src="unisoc-logo.png" alt="Unisoc" style="${imgStyle}" class="brand-logo-unisoc">`,
+        'xiaomi': `<img src="assets/logos/xiaomi.svg" alt="Xiaomi" style="${imgStyle}">`,
+        'hisilicon': `<img src="assets/logos/huawei.svg" alt="HiSilicon" style="${imgStyle}">`
     };
 
-    return logos[m] || `<span class="material-icons-round" style="font-size: ${iconSize}; color: var(--md-sys-color-primary);">memory</span>`;
+    return logos[m] || `<span class="material-icons-round" style="font-size: ${iconSize}; color: var(--md-sys-color-primary);" aria-hidden="true" translate="no">memory</span>`;
 }
 
-
-function goToCompare(chipName) {
-    window.location.href = `compare.html?chip=${chipName}`;
-}
 
 function initComparison() {
     initCompareSearch(1);
     initCompareSearch(2);
-
-    // Sidebar home link override for compare page
-    const logoLink = document.getElementById('logo-home-link');
-    if (logoLink) logoLink.onclick = (e) => {
-        e.preventDefault();
-        window.location.href = 'index.html';
-    };
 
     // Initialize Share Button
     const shareBtn = document.getElementById('share-comparison');
@@ -2122,29 +2167,41 @@ function initComparison() {
         });
     }
 
-    // Auto-select chips from URL params
+    // The chips named in the link
     const params = new URLSearchParams(window.location.search);
-    const preselect1 = params.get('chip1') || params.get('chip');
-    const preselect2 = params.get('chip2');
+    loadCompareChips().then(() => {
+        [params.get('chip1') || params.get('chip'), params.get('chip2')].forEach((name, i) => {
+            const index = findChipIndex(name);
+            if (index !== -1) selectChip(i + 1, index, false);
+        });
+    }).catch(showCompareError);
+}
 
-    const waitForDataAndSelect = (slot, chipName) => {
-        if (!chipName) return;
-        const checkData = () => {
-            if (window.allChipsFlat && window.allChipsFlat.length > 0) {
-                const name = decodeURIComponent(chipName).toLowerCase();
-                const chipIndex = window.allChipsFlat.findIndex(c => c.name.toLowerCase() === name);
-                if (chipIndex !== -1) {
-                    selectChip(slot, chipIndex, false);
-                }
-            } else {
-                setTimeout(checkData, 50);
-            }
-        };
-        checkData();
-    };
+let compareChipsPromise = null;
+function loadCompareChips() {
+    if (!compareChipsPromise) {
+        compareChipsPromise = loadAllSeries()
+            .then(() => { window.allChipsFlat = allChips(); })
+            .catch(err => {
+                compareChipsPromise = null; // retried on the next search
+                throw err;
+            });
+    }
+    return compareChipsPromise;
+}
 
-    waitForDataAndSelect(1, preselect1);
-    waitForDataAndSelect(2, preselect2);
+function showCompareError(err) {
+    console.error(err);
+    document.getElementById('comparison-table-wrapper').textContent = 'Failed to load chip data. Please try again.';
+}
+
+// Links may have been encoded twice on their way here ("A19%2520Pro")
+function findChipIndex(name) {
+    const names = [name || ''];
+    try {
+        names.push(decodeURIComponent(names[0]));
+    } catch { } // a stray "%"
+    return window.allChipsFlat.findIndex(chip => names.some(n => n.trim().toLowerCase() === getLc(chip.name)));
 }
 
 function syncURLWithState() {
@@ -2154,7 +2211,7 @@ function syncURLWithState() {
 
     const qs = params.toString();
     const newURL = window.location.pathname + (qs ? '?' + qs : '');
-    window.history.replaceState({ path: newURL }, '', newURL);
+    window.history.replaceState(null, '', newURL);
 }
 
 // Snapshot of the active theme as "bg.text.muted.accent.bar" (hex, no #), so the
@@ -2179,136 +2236,146 @@ function getThemeParam() {
     return parts.join('.') + (pride ? `.${pride}` : '');
 }
 
-function copyComparisonLink() {
+// Ask for the link's card image as soon as it's shared, so it's drawn and cached by the time the
+// link is pasted somewhere. After a quiet spell the first card takes about 3 seconds. The address
+// has to be the same as the og:image in netlify/edge-functions/compare-og.js for this to help.
+function prepareShareCard(theme) {
+    const [a, b] = [comparisonState[1], comparisonState[2]];
+    if (!BUILD.data || !a || !b) return;
+    const image = `/og/compare.png?chip1=${encodeURIComponent(a.name)}&chip2=${encodeURIComponent(b.name)}${theme ? `&theme=${theme}` : ''}`;
+    fetch(image).catch(() => { }); // the link works without it
+}
+
+// Copy text, also where the clipboard is blocked or missing. Resolves to whether it worked.
+async function copyText(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch {
+        const field = document.createElement('textarea');
+        field.value = text;
+        field.style.cssText = 'position: fixed; opacity: 0;';
+        document.body.appendChild(field);
+        field.select();
+        const copied = document.execCommand('copy');
+        field.remove();
+        return copied;
+    }
+}
+
+let shareIconTimer = null;
+async function copyComparisonLink() {
     // Current URL is kept in sync with state; the theme is only added to the copied link
     const shareUrl = new URL(window.location.href);
     const theme = getThemeParam();
     if (theme) shareUrl.searchParams.set('theme', theme);
     const url = shareUrl.toString();
-    const btn = document.getElementById('share-comparison');
-    const icon = btn ? btn.querySelector('.material-icons-round') : null;
-
-    navigator.clipboard.writeText(url).then(() => {
-        if (icon) {
-            const originalIcon = icon.textContent;
-            icon.textContent = 'check';
-            setTimeout(() => {
-                icon.textContent = originalIcon;
-            }, 2000);
-        }
-    }).catch(err => {
-        console.error('Failed to copy link:', err);
-        // Fallback or legacy copy method could go here
-    });
+    prepareShareCard(theme);
+    if (!await copyText(url)) {
+        window.prompt(t('compare_share'), url); // to copy by hand
+        return;
+    }
+    const icon = document.querySelector('#share-comparison .material-icons-round');
+    icon.textContent = 'check';
+    clearTimeout(shareIconTimer);
+    shareIconTimer = setTimeout(() => { icon.textContent = 'share'; }, 2000);
 }
+
+// Easter eggs: names that answer back
+const SECRET_WORDS = {
+    kenzi: 'are u a gay furry',
+    bdtech: 'boodoo galala s25 ultra',
+    bojangles: 'u suck',
+    synz: 'synz synz synz synz synz synz synz synz',
+    yeetdom: 'yeetdom is the best',
+    bluein: 'blublublublublublublublu',
+    val: 'valvalvalvalvalvalvalvalvalvalval',
+    riley: 'riley riley riley riley riley riley riley riley',
+    inf: 'honesly i think you should go touch some grass',
+    nagara: 'nagara nagara nagara nagara nagara nagara nagara nagara',
+    kietlak: 'kietlak lắc đít đi',
+    wil: 'pls maid',
+    mortician: 'u are such a nerd i love it'
+};
 
 function initCompareSearch(id) {
     const input = document.getElementById(`input-chip-${id}`);
     const results = document.getElementById(`results-chip-${id}`);
+    const card = document.getElementById(`selector-${id}`);
+    let active = -1; // the result Enter picks
 
-    // Prepare flattened data (cached)
-    if (!window._allChipsPromise) {
-        window._allChipsPromise = loadAllSeries().then(() => {
-            window.allChipsFlat = [];
-            Object.keys(seriesDataMap).forEach(key => {
-                if (key === 'global') return;
-                const info = seriesDataMap[key];
-                const chipsWithMeta = info.data.map(chip => ({
-                    ...chip,
-                    manufacturer: info.manufacturer, // Ensure manufacturer is set
-                    seriesLabel: info.label,
-                    seriesKey: key
-                }));
-                window.allChipsFlat = window.allChipsFlat.concat(chipsWithMeta);
-            });
+    const setActive = (index) => {
+        active = index;
+        results.querySelectorAll('.result-item').forEach((item, i) => {
+            item.setAttribute('aria-selected', i === index);
+            if (i === index) item.scrollIntoView({ block: 'nearest' });
         });
-    }
-    window._allChipsPromise.catch(err => console.error('Failed to load chip data:', err));
+        if (index === -1) input.removeAttribute('aria-activedescendant');
+        else input.setAttribute('aria-activedescendant', `result-${id}-${index}`);
+    };
 
-    input.addEventListener('input', (e) => {
-        const val = e.target.value.toLowerCase().trim();
-        maybeEmojiRain(val);
+    const show = (open) => {
+        results.classList.toggle('active', open);
+        input.setAttribute('aria-expanded', open);
+        card.style.zIndex = open ? '1000' : ''; // above the other card
+        setActive(open ? 0 : -1);
+    };
 
-        if (val === 'kenzi') {
-            alert("are u a gay furry");
-        }
-        if (val === 'bdtech') {
-            alert("boodoo galala s25 ultra");
-        }
-        if (val === 'bojangles') {
-            alert("u suck");
-        }
-        if (val === 'synz') {
-            alert("synz synz synz synz synz synz synz synz");
-        }
-        if (val === 'yeetdom') {
-            alert("yeetdom is the best");
-        }
-        if (val === 'bluein') {
-            alert("blublublublublublublublu");
-        }
-        if (val === 'val') {
-            alert("valvalvalvalvalvalvalvalvalvalval");
-        }
-        if (val === 'riley') {
-            alert("riley riley riley riley riley riley riley riley");
-        }
-        if (val === 'inf') {
-            alert("honesly i think you should go touch some grass");
-        }
-        if (val === 'nagara') {
-            alert("nagara nagara nagara nagara nagara nagara nagara nagara");
-        }
-        if (val === 'kietlak') {
-            alert("kietlak l?c dít di");
-        }
-        if (val === 'wil') {
-            alert("pls maid");
-        }
-        if (val === 'mortician') {
-            alert("u are such a nerd i love it")
-        }
-
-        if (!val) {
-            results.classList.remove('active');
+    const search = () => {
+        const query = input.value.toLowerCase().trim();
+        if (!query) return show(false);
+        if (!window.allChipsFlat) {
+            // Still loading: search again once it's there
+            loadCompareChips().then(() => { if (document.activeElement === input) search(); }).catch(showCompareError);
             return;
         }
-
-        if (!window.allChipsFlat) return; // data still loading
-        const matches = window.allChipsFlat.filter(chip =>
-            (chip.name && chip.name.toLowerCase().includes(val)) ||
-            (chip.codename && chip.codename.toLowerCase().includes(val))
-        ).slice(0, 10); // Limit to 10
-
-        if (matches.length > 0) {
-            results.innerHTML = matches.map((chip, idx) => `
-                <div class="result-item" data-action="selectChip" data-slot="${id}" data-index="${window.allChipsFlat.indexOf(chip)}">
-                    <div style="display: flex; align-items: center; gap: 12px;">
-                        <div class="result-item-icon" style="flex-shrink: 0; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.05); border-radius: 8px;">
-                            ${getBrandLogoGlobal(chip.manufacturer).replace('width: 28px; height: 28px;', 'width: 20px; height: 20px;')}
-                        </div>
-                        <div style="display: flex; flex-direction: column;">
-                            <strong>${escapeHtml(chip.name)}</strong>
-                            <small>${escapeHtml(chip.manufacturer)} - ${escapeHtml(chip.releaseDate) || ''}</small>
-                        </div>
+        const matches = [...findChips(query, 'name', window.allChipsFlat)]
+            .sort(([a, rankA], [b, rankB]) => rankA - rankB || b.released - a.released)
+            .slice(0, 10);
+        results.innerHTML = matches.map(([chip], i) => `
+            <div class="result-item" role="option" id="result-${id}-${i}" data-action="selectChip" data-slot="${id}" data-index="${window.allChipsFlat.indexOf(chip)}">
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <div class="result-item-icon" style="flex-shrink: 0; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.05); border-radius: 8px;">
+                        ${getBrandLogoGlobal(chip.manufacturer, '20px')}
+                    </div>
+                    <div style="display: flex; flex-direction: column;">
+                        <strong>${escapeHtml(chip.name)}</strong>
+                        <small>${escapeHtml(chip.manufacturer)} - ${formatValue(chip.releaseDate || 'unknown')}</small>
                     </div>
                 </div>
-            `).join('');
-            results.classList.add('active');
-            // Ensure card is on top when active
-            document.getElementById(`selector-${id}`).style.zIndex = '1000';
-        } else {
-            results.classList.remove('active');
-            document.getElementById(`selector-${id}`).style.zIndex = '';
+            </div>
+        `).join('');
+        show(matches.length > 0);
+    };
+
+    input.addEventListener('input', () => {
+        const word = input.value.toLowerCase().trim();
+        maybeEmojiRain(word);
+        if (Object.keys(SECRET_WORDS).includes(word)) alert(SECRET_WORDS[word]);
+        search();
+    });
+    input.addEventListener('focus', search); // coming back to a half-typed name
+
+    input.addEventListener('keydown', (e) => {
+        const count = results.classList.contains('active') ? results.children.length : 0;
+        if (e.key === 'Escape') {
+            show(false);
+        } else if (count && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            e.preventDefault(); // keep the cursor where it is
+            setActive((active + (e.key === 'ArrowDown' ? 1 : -1) + count) % count);
+        } else if (count && e.key === 'Enter') {
+            const other = id === 1 ? 2 : 1;
+            selectChip(id, parseInt(results.children[active].dataset.index));
+            if (!comparisonState[other]) document.getElementById(`input-chip-${other}`).focus();
         }
     });
 
-    // Hide results on click outside
+    // Hide results when leaving the search, by click or by Tab
     document.addEventListener('click', (e) => {
-        if (!input.contains(e.target) && !results.contains(e.target)) {
-            results.classList.remove('active');
-            document.getElementById(`selector-${id}`).style.zIndex = '';
-        }
+        if (!card.contains(e.target)) show(false);
+    });
+    card.addEventListener('focusout', (e) => {
+        if (e.relatedTarget && !card.contains(e.relatedTarget)) show(false);
     });
 }
 
@@ -2319,6 +2386,7 @@ window.selectChip = function (slot, chipIndex, updateURL = true) {
     // Update UI
     document.getElementById(`selector-${slot}`).querySelector('.selector-search-box').style.display = 'none';
     document.getElementById(`results-chip-${slot}`).classList.remove('active');
+    document.getElementById(`input-chip-${slot}`).setAttribute('aria-expanded', 'false');
 
     const display = document.getElementById(`display-chip-${slot}`);
     display.classList.add('active');
@@ -2336,9 +2404,7 @@ window.selectChip = function (slot, chipIndex, updateURL = true) {
     }
 
     // Defer table update to next animation frame to prevent layout thrashing/jitter
-    requestAnimationFrame(() => {
-        updateComparisonTable();
-    });
+    scheduleComparisonTable();
 }
 
 
@@ -2351,7 +2417,16 @@ window.clearChip = function (slot) {
     syncURLWithState();
 
     // Defer update to smooth out removal animation
+    scheduleComparisonTable();
+}
+
+// A link with two chips picks both at once: draw the table once
+let comparisonTableScheduled = false;
+function scheduleComparisonTable() {
+    if (comparisonTableScheduled) return;
+    comparisonTableScheduled = true;
     requestAnimationFrame(() => {
+        comparisonTableScheduled = false;
         updateComparisonTable();
     });
 }
@@ -2367,28 +2442,24 @@ const COMPARE_CATEGORY_ICONS = {
     category_arch: 'architecture'
 };
 
-function isEmptySpecValue(v) {
-    return !v || ['-', 'n/a', 'unknown', 'unspecified', 'not specified'].includes(String(v).trim().toLowerCase());
+// The first and last month a date can mean: "2023" is all of 2023, "2023.Q2" is April to June
+function releaseMonths(date) {
+    const m = String(date).match(/^(\d{4})(?:\.(?:Q([1-4])|(\d{1,2})))?/i);
+    if (!m) return null;
+    const first = m[1] * 12 + (m[2] ? m[2] * 3 - 2 : +m[3] || 1);
+    return [first, first + (m[2] ? 2 : m[3] ? 0 : 11)];
 }
 
-// Comparable numbers for the few specs where "better" is unambiguous.
+// Comparable numbers (or a lowest and highest one) for the few specs where "better" is unambiguous.
 // Returns null when a value can't be parsed cleanly, so nothing is highlighted.
 const compareRules = {
-    releaseDate: {
-        better: 'higher', tag: 'cmp_newer', parse: v => {
-            const m = String(v).match(/^(\d{4})(?:\.(Q[1-4]|\d{1,2}))?/i);
-            if (!m) return null;
-            let month = 0;
-            if (m[2]) month = /^q/i.test(m[2]) ? parseInt(m[2].slice(1)) * 3 - 2 : parseInt(m[2]);
-            return parseInt(m[1]) * 12 + month;
-        }
-    },
+    releaseDate: { better: 'higher', tag: 'cmp_newer', parse: releaseMonths },
     process: {
         better: 'lower', tag: 'cmp_smaller_node', parse: v => {
             const s = String(v);
             const nm = s.match(/(\d+(?:\.\d+)?)\s*nm/i);
             if (nm) return parseFloat(nm[1]);
-            const n = s.match(/\bN(\d)\b/);
+            const n = s.match(/\bN(\d+)/); // TSMC's names: N4P is 4nm
             return n ? parseFloat(n[1]) : null;
         }
     },
@@ -2403,8 +2474,11 @@ function getSpecWinner(key, v1, v2) {
     if (!rule || isEmptySpecValue(v1) || isEmptySpecValue(v2)) return 0;
     const n1 = rule.parse(v1);
     const n2 = rule.parse(v2);
-    if (n1 === null || n2 === null || n1 === n2) return 0;
-    const firstWins = rule.better === 'higher' ? n1 > n2 : n1 < n2;
+    if (n1 === null || n2 === null) return 0;
+    const [low1, high1 = low1] = [].concat(n1);
+    const [low2, high2 = low2] = [].concat(n2);
+    if (low1 <= high2 && low2 <= high1) return 0; // the same, or can't tell
+    const firstWins = rule.better === 'higher' ? low1 > high2 : high1 < low2;
     return firstWins ? 1 : 2;
 }
 
@@ -2431,32 +2505,32 @@ function getCpuSummary(specString) {
     return parts.join(' · ');
 }
 
-function renderCompareCell(slot, key, value, winner, extra) {
-    const isWin = winner === slot;
-    let inner;
-    if (value === null) {
-        inner = '<span class="cmp-empty">—</span>';
-    } else if (key === 'cpu.specs' && typeof value === 'string' && !isEmptySpecValue(value)) {
+// What a cell shows for a value. Rows where both chips show the same are the "identical" ones.
+function renderCompareValue(key, value) {
+    if (value === null) return '<span class="cmp-empty">—</span>';
+    if (key === 'cpu.specs' && typeof value === 'string' && !isEmptySpecValue(value)) {
         const summary = getCpuSummary(value);
-        inner = (summary ? `<div class="cmp-cpu-summary">${escapeHtml(summary)}</div>` : '') + formatCpuSpecs(value);
-    } else if (CACHE_KEYS.includes(key) && cacheTotalKb(value) !== null) {
-        inner = formatCacheSpec(value);
-    } else {
-        const empty = isEmptySpecValue(value);
-        inner = `<span class="${empty ? 'cmp-empty' : 'cmp-text'}">${formatValue(value)}</span>`;
+        return (summary ? `<div class="cmp-cpu-summary">${escapeHtml(summary)}</div>` : '') + formatCpuSpecs(value);
     }
+    if (CACHE_KEYS.includes(key) && cacheTotalKb(value) !== null) return formatCacheSpec(value);
+    return `<span class="${isEmptySpecValue(value) ? 'cmp-empty' : 'cmp-text'}">${formatValue(value)}</span>`;
+}
+
+function renderCompareCell(slot, key, content, winner, extra) {
+    const isWin = winner === slot;
     const tag = isWin ? renderWinTag(t(compareRules[key].tag), extra) : '';
-    return `<div class="cmp-val cmp-slot-${slot}${isWin ? ' is-win' : ''}">${inner}${tag}</div>`;
+    return `<div class="cmp-val cmp-slot-${slot}${isWin ? ' is-win' : ''}">${content}${tag}</div>`;
 }
 
 function renderWinTag(text, extra) {
-    return `<span class="cmp-win-tag"><span class="material-icons-round">check</span>${text}${extra ? ` · ${extra}` : ''}</span>`;
+    return `<span class="cmp-win-tag"><span class="material-icons-round" aria-hidden="true" translate="no">check</span>${text}${extra ? ` · ${extra}` : ''}</span>`;
 }
 
-// "+586%" for how much bigger the winner is
+// "+586%" for how much bigger the winner is, or "+0.4%" when it's close
 function percentMore(win, lose) {
     if (!win || !lose) return '';
-    return `+${Math.round((win / lose - 1) * 100)}%`;
+    const percent = (win / lose - 1) * 100;
+    return `+${percent < 1 ? Math.max(0.1, percent).toFixed(1) : Math.round(percent)}%`;
 }
 
 // L2 + L3 + SLC in KB. "N/A" or a missing field counts as none; unknown parts make the total a lower bound.
@@ -2468,7 +2542,7 @@ function totalCacheKb(chip) {
         if (parsed !== null) {
             kb += parsed;
             known++;
-        } else if (!['n/a', '-'].includes(String(v).trim().toLowerCase())) { // missing field = no such cache
+        } else if (!/^(n\/a|-$)/i.test(String(v).trim())) { // missing field = no such cache
             complete = false;
         }
     });
@@ -2494,8 +2568,9 @@ function renderTotalCacheRow(chip1, chip2) {
             ${isWin ? renderWinTag(t('cmp_larger'), percentMore(total.kb, other.kb)) : ''}
         </div>`;
     };
+    const same = t1 && t2 && t1.complete === t2.complete && t1.kb === t2.kb;
     return `
-        <div class="cmp-row cmp-row-total">
+        <div class="cmp-row cmp-row-total${same ? ' is-same' : ''}">
             <div class="cmp-label">${t('cache_total_all')}</div>
             ${cell(1, t1, t2)}
             ${cell(2, t2, t1)}
@@ -2505,7 +2580,7 @@ function renderTotalCacheRow(chip1, chip2) {
 function renderCompareHeadChip(slot, chip) {
     if (!chip) {
         return `<button class="cmp-head-chip cmp-slot-${slot} is-placeholder" data-action="focusCompareSearch" data-slot="${slot}">
-            <span class="material-icons-round">add</span>
+            <span class="material-icons-round" aria-hidden="true" translate="no">add</span>
             <span class="cmp-head-name">${t('select_soc')}</span>
         </button>`;
     }
@@ -2517,7 +2592,7 @@ function renderCompareHeadChip(slot, chip) {
                 ${chip.partNumber || chip.codename ? `<span class="cmp-head-sub">${escapeHtml(chip.partNumber || chip.codename)}</span>` : ''}
             </span>
             <button class="cmp-head-remove" data-action="clearChip" data-slot="${slot}" title="${t('remove')}" aria-label="${t('remove')} ${escapeHtml(chip.name)}">
-                <span class="material-icons-round">close</span>
+                <span class="material-icons-round" aria-hidden="true" translate="no">close</span>
             </button>
         </div>`;
 }
@@ -2539,7 +2614,8 @@ function syncSelectorCards() {
 window.focusCompareSearch = function (slot) {
     const input = document.getElementById(`input-chip-${slot}`);
     if (!input) return;
-    input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const lessMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    input.scrollIntoView({ behavior: lessMotion ? 'auto' : 'smooth', block: 'center' });
     input.focus({ preventScroll: true });
 };
 
@@ -2609,8 +2685,7 @@ function getQuickPicks(chip) {
     // Older/newer in the series: skip binned variants of the same chip and mid-cycle
     // cut-downs, and prefer the chip in the same spot of the previous/next generation
     // (Kirin 9050 -> 9030, Kirin 9050 Pro -> 9030 Pro)
-    const parseDate = compareRules.releaseDate.parse;
-    const dateOf = c => c.releaseDate ? parseDate(c.releaseDate) : null;
+    const dateOf = c => releaseMonths(c.releaseDate)?.[0] ?? null;
     const myDate = dateOf(chip);
     if (myDate !== null) {
         const family = c => c.binnedOf || c.name;
@@ -2698,6 +2773,8 @@ function renderQuickPicks() {
 }
 
 function updateComparisonTable() {
+    const names = [comparisonState[1], comparisonState[2]].filter(Boolean).map(chip => chip.name);
+    document.title = names.length ? `${names.join(' vs ')} | ReptDoc` : `ReptDoc - ${t('compare_breadcrumb')}`;
     syncSelectorCards();
     renderQuickPicks();
     const container = document.getElementById('comparison-table-wrapper');
@@ -2728,7 +2805,9 @@ function updateComparisonTable() {
 
             if ((v1 === null || isEmptySpecValue(v1)) && (v2 === null || isEmptySpecValue(v2))) return;
 
-            const same = bothSelected && String(v1).trim().toLowerCase() === String(v2).trim().toLowerCase();
+            const content1 = renderCompareValue(row.key, v1);
+            const content2 = renderCompareValue(row.key, v2);
+            const same = bothSelected && content1.toLowerCase() === content2.toLowerCase();
             if (!same) allSame = false;
             const winner = bothSelected ? getSpecWinner(row.key, v1, v2) : 0;
 
@@ -2739,19 +2818,23 @@ function updateComparisonTable() {
             rowsHtml += `
                 <div class="cmp-row${same ? ' is-same' : ''}">
                     <div class="cmp-label">${t(row.label)}</div>
-                    ${renderCompareCell(1, row.key, v1, winner, extra)}
-                    ${renderCompareCell(2, row.key, v2, winner, extra)}
+                    ${renderCompareCell(1, row.key, content1, winner, extra)}
+                    ${renderCompareCell(2, row.key, content2, winner, extra)}
                 </div>`;
         });
 
-        if (group.category === 'category_cpu') rowsHtml += renderTotalCacheRow(chip1, chip2);
+        if (group.category === 'category_cpu') {
+            const totalRow = renderTotalCacheRow(chip1, chip2);
+            if (totalRow && !totalRow.includes('is-same')) allSame = false;
+            rowsHtml += totalRow;
+        }
 
         if (!rowsHtml) return;
 
         const icon = COMPARE_CATEGORY_ICONS[group.category] || 'tune';
         groupsHtml += `
             <section class="cmp-group${allSame && bothSelected ? ' is-same' : ''}">
-                <h3 class="cmp-group-title"><span class="cmp-group-icon"><span class="material-icons-round">${icon}</span></span>${t(group.category)}</h3>
+                <h2 class="cmp-group-title"><span class="cmp-group-icon"><span class="material-icons-round" aria-hidden="true" translate="no">${icon}</span></span>${t(group.category)}</h2>
                 ${rowsHtml}
             </section>`;
     });
@@ -2828,7 +2911,7 @@ function renderBenchmarkComparison(chip1, chip2) {
         const cpuDesc = showGb7 ? t('geekbench7_desc') : t('geekbench_desc');
         const toggleCpuHtml = canToggleCpu ?
             `<button class="btn-text tooltip" data-action="toggleCpuBenchmark" style="display: inline-flex !important; align-items: center; justify-content: center; padding: 4px 8px; font-size: 13px; align-self: flex-start;">
-                 <span class="material-icons-round" style="font-size: 16px; margin-right: 4px;">swap_horiz</span>
+                 <span class="material-icons-round" style="font-size: 16px; margin-right: 4px;" aria-hidden="true" translate="no">swap_horiz</span>
                  ${showGb7 ? t('switch_to_geekbench6') : t('switch_to_geekbench7')}
              </button>` : '';
 
@@ -2836,19 +2919,19 @@ function renderBenchmarkComparison(chip1, chip2) {
         <div class="benchmark-section">
             <div class="benchmark-header" style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px;">
                 <div style="display: flex; align-items: center;">
-                    <span class="material-icons-round" style="color: var(--md-sys-color-primary); margin-right: 8px;">speed</span>
-                    <h3>${cpuTitle}</h3>
+                    <span class="material-icons-round" style="color: var(--md-sys-color-primary); margin-right: 8px;" aria-hidden="true" translate="no">speed</span>
+                    <h2>${cpuTitle}</h2>
                 </div>
                 ${toggleCpuHtml}
             </div>
             <p class="benchmark-desc">${cpuDesc}</p>
             <div class="benchmark-grid">
                 <div class="benchmark-column">
-                    <h4>${t('single_core')}</h4>
+                    <h3>${t('single_core')}</h3>
                     ${renderBenchmarkBar(name1, cpuSingle1, name2, cpuSingle2)}
                 </div>
                 <div class="benchmark-column">
-                    <h4>${t('multi_core')}</h4>
+                    <h3>${t('multi_core')}</h3>
                     ${renderBenchmarkBar(name1, cpuMulti1, name2, cpuMulti2)}
                 </div>
             </div>
@@ -2864,7 +2947,7 @@ function renderBenchmarkComparison(chip1, chip2) {
         const toggleLabel = showSteelNomad ? t('switch_to_wildlife') : t('switch_to_steel');
         const toggleHtml = canToggleGpu ?
             `<button class="btn-text tooltip" data-action="toggleGpuBenchmark" style="display: inline-flex !important; align-items: center; justify-content: center; padding: 4px 8px; font-size: 13px; align-self: flex-start;">
-                 <span class="material-icons-round" style="font-size: 16px; margin-right: 4px;">swap_horiz</span>
+                 <span class="material-icons-round" style="font-size: 16px; margin-right: 4px;" aria-hidden="true" translate="no">swap_horiz</span>
                  ${toggleLabel}
              </button>` : '';
 
@@ -2874,15 +2957,15 @@ function renderBenchmarkComparison(chip1, chip2) {
         <div class="benchmark-section">
             <div class="benchmark-header" style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px;">
                 <div style="display: flex; align-items: center;">
-                    <span class="material-icons-round" style="color: var(--md-sys-color-primary); margin-right: 8px;">videogame_asset</span>
-                    <h3>${curGpuTitle}</h3>
+                    <span class="material-icons-round" style="color: var(--md-sys-color-primary); margin-right: 8px;" aria-hidden="true" translate="no">videogame_asset</span>
+                    <h2>${curGpuTitle}</h2>
                 </div>
                 ${toggleHtml}
             </div>
             <p class="benchmark-desc">${t('wildlife_desc')}</p>
             <div class="benchmark-grid single">
                 <div class="benchmark-column">
-                    <h4>${t('graphics_score')}</h4>
+                    <h3>${t('graphics_score')}</h3>
                     ${renderBenchmarkBar(name1, activeGpu1, name2, activeGpu2)}
                 </div>
             </div>
@@ -2902,11 +2985,9 @@ function renderBenchmarkBar(name1, val1, name2, val2) {
     let diff1 = '', diff2 = '';
     if (val1 > 0 && val2 > 0) {
         if (val1 > val2) {
-            const pctDiff = Math.round(((val1 - val2) / val2) * 100);
-            diff1 = `<span class="benchmark-diff positive">+${pctDiff}%</span>`;
+            diff1 = `<span class="benchmark-diff positive">${percentMore(val1, val2)}</span>`;
         } else if (val2 > val1) {
-            const pctDiff = Math.round(((val2 - val1) / val1) * 100);
-            diff2 = `<span class="benchmark-diff positive">+${pctDiff}%</span>`;
+            diff2 = `<span class="benchmark-diff positive">${percentMore(val2, val1)}</span>`;
         }
     }
 
@@ -2935,14 +3016,16 @@ function renderBenchmarkBar(name1, val1, name2, val2) {
 }
 
 // Toast Notification
+let toastTimer = null;
 function showToast(message) {
     let toast = document.getElementById('toast-notification');
     if (!toast) {
         toast = document.createElement('div');
         toast.id = 'toast-notification';
         toast.className = 'toast-container';
+        toast.setAttribute('role', 'status');
         toast.innerHTML = `
-            <span class="material-icons-round toast-icon">check_circle</span>
+            <span class="material-icons-round toast-icon" aria-hidden="true" translate="no">check_circle</span>
             <span class="toast-message"></span>
         `;
         document.body.appendChild(toast);
@@ -2951,10 +3034,18 @@ function showToast(message) {
     toast.querySelector('.toast-message').textContent = message;
     toast.classList.add('active');
 
-    setTimeout(() => {
+    clearTimeout(toastTimer); // a second message gets its full time
+    toastTimer = setTimeout(() => {
         toast.classList.remove('active');
     }, 3000);
 }
+
+// Dragging across text to copy it ends in a click too. That isn't meant to open or close a card.
+let pressedAt = [0, 0];
+document.addEventListener('pointerdown', (e) => { pressedAt = [e.clientX, e.clientY]; });
+const selectedText = click => click.detail > 0 // 0 is the keyboard
+    && Math.hypot(click.clientX - pressedAt[0], click.clientY - pressedAt[1]) > 5
+    && !window.getSelection().isCollapsed;
 
 // ===== SECURITY PATCH: Event Delegation (replaces all inline onclick handlers) =====
 document.addEventListener('click', (e) => {
@@ -2968,11 +3059,12 @@ document.addEventListener('click', (e) => {
             e.stopPropagation();
             openDieshot(target.dataset.shotId);
             break;
-        case 'closeDieshot':
-            closeDieshot();
+        case 'closeWindow':
+            closeWindow();
             break;
         case 'toggleCard':
             e.stopPropagation();
+            if (selectedText(e)) break;
             toggleCardDetails(parseInt(target.dataset.index));
             break;
         case 'switchVariant':
@@ -2980,25 +3072,13 @@ document.addEventListener('click', (e) => {
             e.preventDefault();
             window.switchVariant(target.dataset.cardId, parseInt(target.dataset.variantIndex));
             break;
-        case 'goToCompare':
-            e.stopPropagation();
-            goToCompare(decodeURIComponent(target.dataset.chip));
-            break;
-        case 'renderWelcome':
+        case 'openHome':
+            if (opensNewTab(e)) break;
             e.preventDefault();
-            renderWelcomePage();
-            break;
-        case 'closeSettings':
-            document.getElementById('settings-modal').classList.remove('active');
+            openPage(null);
             break;
         case 'toggleTheme':
             window.toggleTheme(target);
-            break;
-        case 'closeChangelog':
-            document.getElementById('changelog-modal').classList.remove('active');
-            break;
-        case 'goToComparePage':
-            window.location.href = 'compare.html';
             break;
         case 'openSettings':
             showSettingsModal();
@@ -3010,26 +3090,26 @@ document.addEventListener('click', (e) => {
             window.changeLanguage(currentLang === 'de@informal' ? 'de' : 'de@informal');
             break;
         case 'copyText':
-            navigator.clipboard.writeText(target.dataset.copy);
-            showToast(target.dataset.toast);
-            break;
-        case 'openExternal':
-            window.open(target.dataset.url, '_blank');
+            copyText(target.dataset.copy).then(copied => { if (copied) showToast(target.dataset.toast); });
             break;
         case 'selectChip':
             selectChip(parseInt(target.dataset.slot), parseInt(target.dataset.index));
             break;
         case 'toggleCpuBenchmark':
             toggleCpuBenchmark();
+            document.querySelector('[data-action="toggleCpuBenchmark"]').focus();
             break;
         case 'toggleGpuBenchmark':
             toggleGpuBenchmark();
+            document.querySelector('[data-action="toggleGpuBenchmark"]').focus();
             break;
         case 'toggleCompareDiffOnly':
             toggleCompareDiffOnly();
             break;
         case 'clearChip':
             clearChip(parseInt(target.dataset.slot));
+            // Removed by keyboard: go to the search that takes its place, once that's drawn
+            if (e.detail === 0) requestAnimationFrame(() => focusCompareSearch(parseInt(target.dataset.slot)));
             break;
         case 'focusCompareSearch':
             focusCompareSearch(parseInt(target.dataset.slot));
@@ -3039,26 +3119,26 @@ document.addEventListener('click', (e) => {
     }
 });
 
-// Event delegation for change events (language select)
-document.addEventListener('change', (e) => {
-    const target = e.target.closest('[data-action]');
-    if (!target) return;
-
-    if (target.dataset.action === 'changeLanguage') {
-        window.changeLanguage(target.value);
-    }
-});
-
 // CSS hover effect for .hoverable-link (replaces onmouseover/onmouseout)
 const hoverStyle = document.createElement('style');
 hoverStyle.textContent = `.hoverable-link:hover { color: var(--md-sys-color-primary) !important; }`;
 document.head.appendChild(hoverStyle);
 
+// Get the chip data once the home page has settled, so opening a series or searching is instant
+function prefetchChipData() {
+    const saveData = navigator.connection && navigator.connection.saveData;
+    if (!BUILD.data || saveData) return;
+    const run = () => loadAllSeries().catch(() => { }); // retried when it's actually needed
+    const whenIdle = () => window.requestIdleCallback ? requestIdleCallback(run, { timeout: 2000 }) : setTimeout(run, 500);
+    if (document.readyState === 'complete') whenIdle();
+    else window.addEventListener('load', whenIdle, { once: true });
+}
+
 // Init
 document.addEventListener('DOMContentLoaded', async () => {
     await loadLocales();
     initLang();
-    initTheme();
+    window.initTheme?.(); // the chips still show if theme.js didn't load
 
     initMobileMenu();
     initSettings();
@@ -3067,8 +3147,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (document.getElementById('comparison-container')) {
         initComparison();
     } else {
-        renderWelcomePage();
+        showPage();
         initNavigation();
         initSearch();
+        prefetchChipData();
     }
 });

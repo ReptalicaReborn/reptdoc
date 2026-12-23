@@ -465,7 +465,7 @@
   "process": "TSMC N3B (3nm)",
   "dieSize": "894.18 mm²",
   "cpu": {
-   "specs": "32-core (24x 4.05 GHz Everest + 8x 2.75 GHz Sawtooth)",
+   "specs": "24x 4.05 GHz Everest + 8x 2.75 GHz Sawtooth",
    "l2Cache": "Unspecified"
   },
   "slc": "96 MB",
@@ -483,7 +483,7 @@
   "process": "TSMC N3B (3nm)",
   "dieSize": "894.18 mm²",
   "cpu": {
-   "specs": "28-core (20x 4.05 GHz Everest + 8x 2.75 GHz Sawtooth)",
+   "specs": "20x 4.05 GHz Everest + 8x 2.75 GHz Sawtooth",
    "l2Cache": "Unspecified"
   },
   "slc": "96 MB",

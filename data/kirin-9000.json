@@ -53,7 +53,7 @@
   "partNumber": "unknown",
   "releaseDate": "2026.04",
   "process": "SMIC N+2 (7nm+)",
-  "diesize": "122mm²",
+  "dieSize": "122mm²",
   "geekbench6": {
    "single": "1808",
    "multi": "5124"
