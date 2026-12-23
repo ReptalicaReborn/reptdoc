@@ -721,6 +721,43 @@ function updateBreadcrumb(manufacturer, seriesName) {
 
 const changelogData = [
     {
+        version: 'v1.3 "Godspeed"',
+        date: "2026-12-23",
+        changes: {
+            en: [
+                "ReptDoc is a lot faster: compare links open up to 3x quicker, and pages you've been to before show up almost instantly",
+                "Google Sans across the whole site and the embed cards, so Vietnamese letters finally match the rest of the text",
+                "Every series has its own link now, so reload, the back button and sharing all work",
+                "Smarter search: the best match comes first, and it gets part numbers (SM8750) and lazy typing like \"8gen3\"",
+                "Link embeds show up quicker and work the same from every ReptDoc domain",
+                "ReptDoc opens in your browser's language and follows your device's light or dark mode, unless you've picked your own",
+                "Themes you can actually read: accent colours, pride titles and brand logos no longer disappear into the background",
+                "Compare page: the \"Newer\" tag only shows when it's certain, the \"Smaller\" tag no longer goes missing, and hiding identical rows hides all of them",
+                "You can get around the whole site with just a keyboard, screen readers work better, and Escape closes any window",
+                "New chips: Dimensity 9500m and 7550, Snapdragon 7s Gen 5, Helio G99+, Kirin 8000S, 8020A and 9025, plus cut-down versions of M1 to M6",
+                "Fixed the Compare button doing nothing on chips with a + in their name, like Snapdragon 8+ Gen 1",
+                "Fixed the search box and buttons running off the screen on tablets",
+                "Fixed the site being completely blank if your browser blocks cookies",
+                "Fixed a bunch of typos in the chip data"
+            ],
+            vi: [
+                "Web nhanh hơn hẳn: trang So sánh mở nhanh hơn tới 3 lần, vào lại lần sau thì gần như tức thì",
+                "Cả trang lẫn embed đều dùng Google Sans, chữ có dấu hết bị nhảy font",
+                "Mỗi dòng chip có link riêng, nên tải lại trang, nút quay lại và chia sẻ đều chạy đúng",
+                "Tìm kiếm khôn hơn: kết quả khớp nhất lên đầu, tìm được cả số hiệu chip (SM8750) lẫn kiểu gõ tắt như \"8gen3\"",
+                "Embed hiện nhanh hơn, chia sẻ từ tên miền nào cũng như nhau",
+                "Tự theo ngôn ngữ của trình duyệt và chế độ sáng/tối của máy, trừ khi bạn đã tự chọn",
+                "Chủ đề nào cũng đọc được chữ, kể cả pride ở chế độ sáng",
+                "Trang So sánh: nhãn \"Newer\" chỉ hiện khi chắc chắn, nhãn \"Smaller\" không còn bị thiếu",
+                "Dùng được cả trang chỉ với bàn phím, bấm Escape là đóng cửa sổ",
+                "Thêm chip: Dimensity 9500m và 7550, Snapdragon 7s Gen 5, Helio G99+, Kirin 8000S, 8020A và 9025, cùng các bản cắt giảm của M1 đến M6",
+                "Sửa nút So sánh không chạy với chip có dấu + trong tên, như Snapdragon 8+ Gen 1",
+                "Sửa lỗi trang trắng tinh khi trình duyệt chặn cookie, và lỗi tràn màn hình trên máy tính bảng",
+                "Sửa một đống lỗi chính tả trong dữ liệu chip"
+            ],
+        }
+    },
+    {
         version: 'v1.2 "Emberthorn"',
         date: "2026-10-14",
         changes: {
